@@ -1,0 +1,2490 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Alarme Anti-Bruit pour la Classe</title>
+
+    <!-- Tailwind CSS pour un design moderne, fluide et responsive -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Police lisible et chaleureuse : Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+
+    <style>
+        /* Configuration de la police et douceur visuelle */
+        body {
+            font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* Halo animé sur la carte principale pendant qu'une alarme sonne */
+        @keyframes alarmPulseRing {
+            0%, 100% {
+                box-shadow: 0 25px 50px -12px rgba(239, 68, 68, 0.25), 0 0 0 0 rgba(239, 68, 68, 0.45);
+            }
+            50% {
+                box-shadow: 0 25px 50px -12px rgba(239, 68, 68, 0.45), 0 0 0 12px rgba(239, 68, 68, 0);
+            }
+        }
+        .alarm-active-ring {
+            animation: alarmPulseRing 1.35s ease-in-out infinite;
+        }
+
+        /* Animation fluide des barres d'égaliseur audio */
+        @keyframes eqBounce {
+            0%, 100% { transform: scaleY(0.28); }
+            50% { transform: scaleY(1); }
+        }
+        .eq-bar {
+            transform-origin: bottom;
+            transform: scaleY(0.28);
+            transition: transform 0.2s ease;
+        }
+        .eq-active .eq-bar:nth-child(1) { animation: eqBounce 0.62s ease-in-out infinite 0.00s; }
+        .eq-active .eq-bar:nth-child(2) { animation: eqBounce 0.50s ease-in-out infinite 0.12s; }
+        .eq-active .eq-bar:nth-child(3) { animation: eqBounce 0.72s ease-in-out infinite 0.22s; }
+        .eq-active .eq-bar:nth-child(4) { animation: eqBounce 0.56s ease-in-out infinite 0.08s; }
+        .eq-active .eq-bar:nth-child(5) { animation: eqBounce 0.68s ease-in-out infinite 0.18s; }
+
+        /* Apparition douce des bannières */
+        @keyframes slideFadeIn {
+            from { opacity: 0; transform: translateY(-6px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-fade-in {
+            animation: slideFadeIn 0.25s ease-out forwards;
+        }
+    </style>
+</head>
+<body class="min-h-screen bg-gradient-to-br from-sky-100 via-indigo-50 to-amber-50 text-slate-800 flex flex-col items-center justify-start sm:justify-center p-3 sm:p-6">
+
+    <!-- Carte principale de l'application -->
+    <main id="appCard" class="w-full max-w-4xl bg-white/95 backdrop-blur-md rounded-3xl shadow-2xl border border-white/80 overflow-hidden transition-all duration-300">
+
+        <!-- En-tête festif et lisible sur tableau blanc interactif -->
+        <header class="bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 text-white px-5 py-5 sm:px-8 sm:py-6">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                <div class="flex items-center gap-3.5 min-w-0">
+                    <div class="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-white/20 backdrop-blur flex items-center justify-center text-2xl sm:text-3xl shadow-inner shrink-0" aria-hidden="true">
+                        🚨
+                    </div>
+                    <div class="min-w-0">
+                        <h1 class="text-2xl sm:text-3xl font-black tracking-tight leading-tight">Alarme Anti-Bruit</h1>
+                        <p class="text-blue-100 text-xs sm:text-sm font-medium mt-0.5">
+                            8 signaux puissants (5 à 7 s) • 4 voix de conteurs naturels • 16 messages rigolos
+                        </p>
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-2 shrink-0 flex-wrap">
+                    <!-- Indicateur d'état global -->
+                    <div class="inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-white/15 border border-white/25 text-xs sm:text-sm font-bold shadow-sm">
+                        <span id="statusDot" class="w-2.5 h-2.5 rounded-full bg-emerald-300"></span>
+                        <span id="statusBadgeText">Prêt</span>
+                    </div>
+                    <!-- Bouton plein écran pratique pour TBI -->
+                    <button id="fullscreenBtn" type="button" title="Mode plein écran pour la classe"
+                        class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white/15 hover:bg-white/25 active:scale-95 border border-white/25 text-xs sm:text-sm font-bold transition">
+                        <span id="fullscreenIcon">🖥️</span>
+                        <span class="hidden sm:inline" id="fullscreenLabel">Plein écran</span>
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- Bandeau géant d'affichage en direct (visible quand l'alarme ou un test joue) -->
+        <section id="liveBanner" class="hidden bg-gradient-to-r from-rose-600 via-orange-500 to-amber-500 text-white px-5 py-4 sm:px-8 sm:py-5 border-b border-white/20 animate-fade-in" aria-live="polite">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div class="flex items-center gap-4 min-w-0">
+                    <!-- Égaliseur visuel -->
+                    <div id="eqBars" class="flex items-end gap-1 h-10 shrink-0" aria-hidden="true">
+                        <span class="eq-bar w-1.5 h-full bg-white rounded-full"></span>
+                        <span class="eq-bar w-1.5 h-full bg-white rounded-full"></span>
+                        <span class="eq-bar w-1.5 h-full bg-white rounded-full"></span>
+                        <span class="eq-bar w-1.5 h-full bg-white rounded-full"></span>
+                        <span class="eq-bar w-1.5 h-full bg-white rounded-full"></span>
+                    </div>
+                    <div class="min-w-0">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <p id="liveStageLabel" class="text-xs sm:text-sm font-extrabold uppercase tracking-wider text-amber-100">
+                                🔔 Signal sonore en cours...
+                            </p>
+                            <span id="voiceEngineBadge" class="hidden px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-white/25 text-white border border-white/30"></span>
+                        </div>
+                        <p id="liveMessageText" class="text-lg sm:text-2xl font-black leading-snug mt-0.5 break-words">
+                            « ... »
+                        </p>
+                    </div>
+                </div>
+
+                <div class="flex flex-wrap sm:flex-col items-stretch sm:items-end gap-2 shrink-0">
+                    <button id="stopBtn" type="button"
+                        class="hidden px-5 py-2.5 rounded-2xl bg-white text-red-600 hover:bg-red-50 active:scale-95 font-black text-sm sm:text-base shadow-lg transition flex items-center justify-center gap-2">
+                        <span>🛑</span>
+                        <span>Arrêter</span>
+                    </button>
+                    <button id="stopAfterPassBtn" type="button"
+                        class="hidden px-3.5 py-1.5 rounded-xl bg-white/20 hover:bg-white/30 text-white border border-white/40 font-bold text-xs shadow transition flex items-center justify-center gap-1.5 disabled:opacity-70">
+                        <span>⏭️</span>
+                        <span>Arrêter après cette lecture</span>
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- Corps principal -->
+        <div class="p-4 sm:p-8 space-y-7">
+
+            <!-- Message de confirmation / feedback discret -->
+            <div id="feedbackBanner" class="hidden rounded-2xl px-4 py-2.5 text-sm font-semibold border transition-all animate-fade-in" role="status" aria-live="polite"></div>
+
+            <!-- 1. Choix du signal sonore (généré dynamiquement via JS) -->
+            <section class="space-y-3">
+                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+                    <h2 class="text-base sm:text-lg font-extrabold text-slate-800">
+                        1. Choisis le signal sonore <span class="text-sm font-bold text-blue-600">(5 à 7 secondes)</span>
+                    </h2>
+                    <span class="text-xs font-medium text-slate-500">Clique sur ▶️ pour écouter le signal seul</span>
+                </div>
+                <div id="soundGrid" class="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3"></div>
+            </section>
+
+            <!-- 2. Choix de la voix de conteur (4 voix professionnelles) -->
+            <section class="space-y-3">
+                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+                    <h2 class="text-base sm:text-lg font-extrabold text-slate-800">
+                        2. Choisis le conteur <span class="text-sm font-bold text-indigo-600">(4 voix naturelles)</span>
+                    </h2>
+                    <span class="text-xs font-medium text-slate-500">Clique sur ▶️ pour entendre la voix</span>
+                </div>
+
+                <div id="storytellerGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3"></div>
+
+                <!-- Ambiance de jeu -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                    <div class="bg-indigo-50/70 border border-indigo-100 rounded-2xl p-3.5">
+                        <label for="voiceStyleSelect" class="block text-xs font-extrabold uppercase tracking-wide text-indigo-800 mb-1.5">
+                            Ambiance et rythme de lecture
+                        </label>
+                        <select id="voiceStyleSelect" class="w-full px-3.5 py-2.5 rounded-xl border border-indigo-200 bg-white text-slate-800 font-semibold text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            <option value="conteur_legende">🪵 Veillée au coin du feu (chaleureux &amp; chantant)</option>
+                            <option value="comedien">🎭 Malicieux et théâtral (pauses comiques)</option>
+                            <option value="complice">😊 Taquin et souriant (complice avec la classe)</option>
+                            <option value="tendre">🌙 Doux et posé (ramène vite le calme)</option>
+                            <option value="chuchotement">🤫 Secret chuchoté (capte toute l'attention)</option>
+                        </select>
+                    </div>
+
+                    <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 flex flex-col justify-between gap-2">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <span class="text-xs font-extrabold uppercase tracking-wide text-slate-700">Moteur vocal actif</span>
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <button id="rerollVoiceBtn" type="button" title="Générer une nouvelle interprétation différente de cette phrase"
+                                    class="px-2.5 py-1.5 rounded-xl bg-white hover:bg-indigo-50 active:scale-95 text-indigo-700 border border-indigo-200 text-xs font-extrabold shadow-sm transition">
+                                    🔄 Nouvelle prise
+                                </button>
+                                <button id="testVoiceBtn" type="button"
+                                    class="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white text-xs font-extrabold shadow-sm transition">
+                                    🎙️ Tester la voix seule
+                                </button>
+                            </div>
+                        </div>
+                        <p id="voiceEngineStatusLine" class="text-xs font-medium text-slate-600 leading-snug">
+                            En attente d'un premier test — clique sur <strong>Tester la voix seule</strong> pour vérifier si la voix IA conteur ou la voix du navigateur s'active.
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Option bonus : attacher une vraie voix humaine (micro ou fichier MP3/WAV) au message sélectionné -->
+                <div class="bg-amber-50/80 border border-amber-200 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div class="min-w-0">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="text-xs font-extrabold uppercase tracking-wide text-amber-900">
+                                🎧 Audio humain pour le message actif
+                            </span>
+                            <span id="customClipBadge" class="hidden px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                ✅ Enregistrement attaché
+                            </span>
+                        </div>
+                        <p id="customClipHelp" class="text-[11px] text-amber-900/80 mt-0.5 leading-snug">
+                            Optionnel : enregistre ta voix au micro ou importe un MP3/WAV (ex. ElevenLabs ou ta lecture de conteur) pour un rendu 100 % humain même hors ligne.
+                        </p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2 shrink-0">
+                        <button id="recordClipBtn" type="button"
+                            class="px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 active:scale-95 text-white text-xs font-extrabold shadow-sm transition">
+                            🎙️ Enregistrer
+                        </button>
+                        <button id="importClipBtn" type="button"
+                            class="px-3 py-2 rounded-xl bg-white hover:bg-amber-100 active:scale-95 text-amber-900 border border-amber-300 text-xs font-extrabold shadow-sm transition">
+                            📁 Importer audio
+                        </button>
+                        <button id="removeClipBtn" type="button"
+                            class="hidden px-2.5 py-2 rounded-xl bg-red-50 hover:bg-red-100 active:scale-95 text-red-700 border border-red-200 text-xs font-extrabold transition">
+                            🗑️ Retirer
+                        </button>
+                        <input id="importClipInput" type="file" accept="audio/*" class="hidden">
+                    </div>
+                </div>
+            </section>
+
+            <!-- 3. Choix et gestion des messages rigolos -->
+            <section class="space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <h2 class="text-base sm:text-lg font-extrabold text-slate-800">
+                        3. Choisis le message rigolo
+                        <span id="messageCountBadge" class="ml-1.5 inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-blue-100 text-blue-700">16</span>
+                    </h2>
+                    <button id="toggleMessagesListBtn" type="button"
+                        class="text-xs font-bold text-indigo-700 hover:text-indigo-900 bg-indigo-50 hover:bg-indigo-100 px-3 py-1.5 rounded-xl border border-indigo-200 transition">
+                        📋 Voir tous les messages
+                    </button>
+                </div>
+
+                <!-- Sélecteur déroulant rapide -->
+                <select id="messageSelect" aria-label="Sélectionner un message rigolo"
+                    class="w-full px-4 py-3.5 rounded-2xl border-2 border-slate-200 bg-slate-50 text-slate-800 font-semibold text-sm sm:text-base focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition">
+                </select>
+
+                <!-- Liste visuelle dépliable (pratique pour parcourir ou supprimer les phrases ajoutées) -->
+                <div id="messagesListDrawer" class="hidden bg-slate-50 border-2 border-slate-200 rounded-2xl p-3 max-h-64 overflow-y-auto space-y-1.5"></div>
+
+                <!-- Ajout de phrases personnalisées -->
+                <div class="flex flex-col sm:flex-row gap-2.5">
+                    <input id="customMsgInput" type="text" maxlength="220" placeholder="Écris ta propre consigne rigolote pour la classe..."
+                        class="flex-1 px-4 py-3 rounded-2xl border-2 border-slate-200 bg-white text-slate-800 text-sm sm:text-base placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition">
+                    <button id="addCustomBtn" type="button"
+                        class="px-5 py-3 rounded-2xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-extrabold text-sm sm:text-base shadow-md shadow-blue-200 transition shrink-0">
+                        ➕ Ajouter
+                    </button>
+                </div>
+            </section>
+
+            <!-- Boutons d'action principaux -->
+            <section class="space-y-3 pt-1">
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <button id="mainTriggerBtn" type="button"
+                        class="sm:col-span-2 py-5 px-6 rounded-2xl bg-gradient-to-r from-red-500 via-rose-500 to-orange-500 hover:from-red-600 hover:to-orange-600 active:scale-[0.98] text-white font-black text-lg sm:text-2xl shadow-xl shadow-red-200 transition flex items-center justify-center gap-3">
+                        <span>🔊</span>
+                        <span>LANCER L'ALARME</span>
+                    </button>
+                    <button id="randomTriggerBtn" type="button"
+                        class="py-5 px-5 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 active:scale-[0.98] text-white font-extrabold text-base sm:text-lg shadow-xl shadow-emerald-200 transition flex items-center justify-center gap-2">
+                        <span>🎲</span>
+                        <span>Surprise !</span>
+                    </button>
+                </div>
+
+                <!-- Gros bouton d'arrêt immédiat visible dès que l'alarme ou la voix joue -->
+                <button id="inlineStopBtn" type="button"
+                    class="hidden w-full py-4 px-6 rounded-2xl bg-slate-900 hover:bg-red-700 active:scale-[0.98] text-white font-black text-lg sm:text-xl shadow-xl border-2 border-red-400 transition flex items-center justify-center gap-3">
+                    <span>🛑</span>
+                    <span>ARRÊTER L'ALARME MAINTENANT</span>
+                </button>
+            </section>
+
+            <!-- 4. Réglages avancés du son et de la voix -->
+            <section class="bg-slate-50 border border-slate-200 rounded-3xl p-4 sm:p-6 space-y-5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <h2 class="text-sm sm:text-base font-extrabold text-slate-800 uppercase tracking-wide">
+                        ⚙️ Réglages du son et de la voix
+                    </h2>
+                    <span class="text-xs font-medium text-slate-500">Sauvegardés automatiquement</span>
+                </div>
+
+                <!-- Volume général (avec compresseur anti-saturation) -->
+                <div class="pb-4 border-b border-slate-200">
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label for="volumeRange" class="text-sm font-bold text-slate-700">
+                            Volume général <span class="text-xs font-medium text-emerald-700">(amplification classe)</span>
+                        </label>
+                        <span id="volumeValue" class="text-xs font-extrabold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800">115%</span>
+                    </div>
+                    <input id="volumeRange" type="range" min="0" max="1.5" step="0.05" value="1.15" class="w-full accent-emerald-600 cursor-pointer">
+                    <p class="text-[11px] text-slate-500 mt-1">
+                        Un compresseur audio intégré augmente nettement la présence des signaux et de la voix sans saturation.
+                    </p>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <!-- Vitesse / débit -->
+                    <div>
+                        <div class="flex items-center justify-between mb-1.5">
+                            <label for="rateRange" class="text-sm font-bold text-slate-700">Débit de lecture</label>
+                            <span id="rateValue" class="text-xs font-extrabold px-2.5 py-1 rounded-full bg-indigo-100 text-indigo-800">1.00×</span>
+                        </div>
+                        <input id="rateRange" type="range" min="0.80" max="1.35" step="0.05" value="1.00" class="w-full accent-indigo-600 cursor-pointer">
+                        <p class="text-[11px] text-slate-500 mt-1">Laisse à <strong>1.00×</strong> pour profiter du signal pur et le plus naturel possible.</p>
+                    </div>
+
+                    <!-- Répétitions de la consigne -->
+                    <div>
+                        <label for="repeatSelect" class="block text-sm font-bold text-slate-700 mb-1.5">Répétition du message</label>
+                        <select id="repeatSelect" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-800 font-semibold text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            <option value="1">1 fois (normal)</option>
+                            <option value="2">2 fois de suite</option>
+                            <option value="3">3 fois de suite</option>
+                        </select>
+                        <p class="text-[11px] text-slate-500 mt-1">Tu peux aussi arrêter après la lecture en cours en un clic.</p>
+                    </div>
+
+                    <!-- Choix du moteur vocal -->
+                    <div>
+                        <label for="ttsEngineSelect" class="block text-sm font-bold text-slate-700 mb-1.5">Source de la voix</label>
+                        <select id="ttsEngineSelect" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-800 font-semibold text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            <option value="gemini">✨ Voix IA Conteur (hyper naturelle, recommandée)</option>
+                            <option value="browser">💻 Voix du navigateur (hors ligne)</option>
+                        </select>
+                    </div>
+
+                    <!-- Voix de secours navigateur -->
+                    <div>
+                        <label for="voiceSelect" class="block text-sm font-bold text-slate-700 mb-1.5">Voix française du navigateur (secours)</label>
+                        <select id="voiceSelect" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-800 font-semibold text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            <option value="">Automatique (meilleure voix fr-CA / fr-FR)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Tonalité (affichée uniquement en mode voix du navigateur) -->
+                <div id="pitchControlGroup" class="hidden pt-2 border-t border-slate-200">
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label for="pitchRange" class="text-sm font-bold text-slate-700">Tonalité (mode navigateur uniquement)</label>
+                        <span id="pitchValue" class="text-xs font-extrabold px-2.5 py-1 rounded-full bg-amber-100 text-amber-800">1.05</span>
+                    </div>
+                    <input id="pitchRange" type="range" min="0.7" max="1.4" step="0.05" value="1.05" class="w-full accent-amber-500 cursor-pointer">
+                </div>
+
+                <!-- Petit conseil pratique -->
+                <p class="text-xs text-slate-600 bg-white border border-indigo-100 rounded-2xl px-4 py-3 leading-relaxed">
+                    💡 <strong>Astuce qualité maximale :</strong> dans l'aperçu en ligne (avec Internet), la voix IA de conteur se génère en parallèle pendant les 5 à 7 secondes du signal sonore pour démarrer instantanément et sans déformation. Si tu ouvres le fichier hors ligne, Microsoft Edge propose gratuitement d'excellentes voix neuronales françaises (*Sylvie*, *Antoine*, *Thierry*, *Denise*).
+                </p>
+            </section>
+
+            <!-- Pied de page discret avec raccourcis clavier -->
+            <footer class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 pt-1">
+                <div class="flex flex-wrap items-center gap-2">
+                    <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200 font-semibold">
+                        <kbd class="font-black text-slate-700">Espace</kbd> Lancer
+                    </span>
+                    <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200 font-semibold">
+                        <kbd class="font-black text-slate-700">Échap</kbd> Arrêter
+                    </span>
+                </div>
+                <span class="font-medium">Conçu pour le plaisir et le calme en classe ✨</span>
+            </footer>
+        </div>
+    </main>
+
+    <!-- Pastille flottante d'arrêt immédiat (visible uniquement pendant une lecture) -->
+    <button id="floatingStopBtn" type="button"
+        class="hidden fixed bottom-5 right-5 z-50 px-6 py-4 rounded-full bg-red-600 hover:bg-red-700 active:scale-95 text-white font-black text-base shadow-2xl border-4 border-white transition flex items-center gap-2.5">
+        <span>🛑</span>
+        <span>ARRÊTER</span>
+    </button>
+
+    <script>
+        'use strict';
+
+        // ============================================================
+        // 1. CONSTANTES ET DONNÉES DE L'APPLICATION
+        // ============================================================
+        const GEMINI_TTS_MODEL = 'gemini-2.5-flash-preview-tts';
+        const STORAGE_KEY_CUSTOM_MSGS = 'alarme_classe_custom_msgs_v1';
+        const STORAGE_KEY_PREFS = 'alarme_classe_prefs_v1';
+        const MAX_TTS_CACHE = 40;
+
+        // 8 signaux sonores distincts, chacun prolongé entre 5,6 s et 6,6 s
+        const SOUNDS_CONFIG = [
+            { id: 'cloche',    emoji: '🔔', label: "Cloche d'école",   duration: '6,0 s', desc: '4 volées doubles' },
+            { id: 'robot',     emoji: '🤖', label: 'Bip Robot',        duration: '5,8 s', desc: 'Séquence rétro' },
+            { id: 'sousmarin', emoji: '🚢', label: 'Sous-marin',       duration: '6,3 s', desc: 'Sirène + sonar' },
+            { id: 'klaxon',    emoji: '🦆', label: 'Klaxon rigolo',    duration: '5,7 s', desc: 'Fanfare coin-coin' },
+            { id: 'spatial',   emoji: '🛸', label: 'Soucoupe',         duration: '6,1 s', desc: 'Vagues spatiales' },
+            { id: 'gong',      emoji: '🧘', label: 'Gong zen',         duration: '6,6 s', desc: 'Double résonance' },
+            { id: 'boing',     emoji: '🌀', label: 'Boing cartoon',    duration: '5,9 s', desc: '4 ressorts fous' },
+            { id: 'sifflet',   emoji: '📯', label: 'Sifflet arbitre',  duration: '5,6 s', desc: 'Cadence sportive' }
+        ];
+
+        // 4 voix de conteurs professionnels (timbres Gemini TTS les plus chaleureux et humains)
+        const STORYTELLERS = [
+            {
+                id: 'conteur_village',
+                voiceName: 'Achird',
+                emoji: '🪵',
+                label: 'Le Conteur du village',
+                badge: 'Chaleureux & chantant',
+                desc: 'Voix masculine conviviale et souriante, au rythme musical digne d’une veillée québécoise.',
+                profile: 'A warm, smiling French-Canadian master storyteller sitting by a hearth, beloved by school children.',
+                voiceTexture: 'Friendly, round, deeply human male voice with a genuine smile woven into every phrase.',
+                accent: 'Natural, melodic Québécois French (warm Canadian French vowels and lyrical upward/downward intonation, never stiff Parisian broadcast tone).'
+            },
+            {
+                id: 'grand_papa',
+                voiceName: 'Algenib',
+                emoji: '🎩',
+                label: 'Le Grand-Papa farceur',
+                badge: 'Malicieux & texturé',
+                desc: 'Voix masculine pleine d’esprit, un brin rocailleuse, avec un sens savoureux des pauses comiques.',
+                profile: 'A mischievous, affectionate French-Canadian grandfather and folktale teller winking at a lively classroom.',
+                voiceTexture: 'Rich, slightly gravelly, expressive older male voice bursting with warmth, humor, and organic breath.',
+                accent: 'Authentic, vivid Québécois French storytelling cadence with playful emphasis on teasing words.'
+            },
+            {
+                id: 'conteuse_etoilee',
+                voiceName: 'Sulafat',
+                emoji: '✨',
+                label: 'La Conteuse étoilée',
+                badge: 'Douce & lumineuse',
+                desc: 'Voix féminine chaude et veloutée, au débit fluide qui capte immédiatement toute la classe.',
+                profile: 'A radiant, captivating French-Canadian stage storyteller reading a playful reminder to kids.',
+                voiceTexture: 'Warm, velvety, luminous female voice with natural breath, effortless melody, and affectionate sparkle.',
+                accent: 'Graceful, expressive Québécois French with flowing musical rhythm and warm natural phrasing.'
+            },
+            {
+                id: 'farfadet',
+                voiceName: 'Sadachbia',
+                emoji: '🎭',
+                label: 'Le Farfadet espiègle',
+                badge: 'Vif & pétillant',
+                desc: 'Voix enjouée et pleine de malice, avec une énergie bondissante et un humour irrésistible.',
+                profile: 'An animated, witty French-Canadian theater storyteller entertaining an elementary school class.',
+                voiceTexture: 'Lively, nimble, sparkling voice full of bouncy theatrical energy and human warmth.',
+                accent: 'Lively Québécois French cadence with crisp articulation, buoyant pitch leaps, and razor-sharp comedic timing.'
+            }
+        ];
+
+        // Consignes studio en anglais pour éviter que le modèle ne lise les indications et maximiser le naturel
+        const VOICE_STYLE_PROMPTS = {
+            conteur_legende: {
+                style: 'Cozy, captivating campfire storytelling. Zero robotic flatness; speak as if sharing a delightful secret with children right in front of you.',
+                pacing: 'Organic, lyrical flow with natural breaths, varied syllable speed, gentle savoring of funny words, and a crisp comedic beat before the punchline.'
+            },
+            comedien: {
+                style: 'Playful, theatrical comic timing with expressive pitch arcs, audible smile, and affectionate mock-surprise.',
+                pacing: 'Dynamic rhythm: brisk and lively setup, a tiny knowing pause for suspense, then an amused, landing punchline.'
+            },
+            complice: {
+                style: 'Warm, teasing, affectionate teacher smiling brightly while gently reigning in noisy pupils.',
+                pacing: 'Conversational, buoyant cadence with natural lifts and soft landings.'
+            },
+            tendre: {
+                style: 'Soft, soothing, velvety storytelling tone that naturally draws noisy listeners to lean in and quiet down.',
+                pacing: 'Unrushed yet fluid, gentle melodic cadence with soothing pauses and calm breath.'
+            },
+            chuchotement: {
+                style: 'Hushed, intriguing conspiratorial stage-whisper as if telling a magical classroom secret to captivate everyone immediately.',
+                pacing: 'Deliberate, intimate, lively rhythm with crisp diction and playful hushed emphasis.'
+            }
+        };
+
+        // 16 messages rigolos par défaut (la consigne demandée est en #1)
+        const DEFAULT_MESSAGES = [
+            "Vous devez baisser votre volume, petits élèves tanants.",
+            "Alerte rouge ! Mes oreilles de robot vont exploser. Chut, s'il vous plaît !",
+            "Attention, attention ! On n'est pas dans une cour de récréation, même si c'est tentant. Mode ninja activé !",
+            "Bip, boup ! Le radar à bruit vient de sauter. Veuillez baisser le volume de trois crans, bande de petits perroquets !",
+            "Oh là là ! Même les poissons dans l'océan vous entendent parler. On passe en mode sous-marin silencieux !",
+            "Aïe aïe aïe ! Le niveau de blabla dépasse la limite légale de la planète Terre. Retour au calme immédiat !",
+            "Les petits écureuils dehors se demandent pourquoi ça jacasse autant ici. Chuuuut, on se concentre !",
+            "Message du quartier général : les cordes vocales doivent prendre une pause café. Silence radio dans 3, 2, 1 !",
+            "Hou la la ! Si vous parlez encore plus fort, le plafond va s'envoler jusqu'à la lune. On redescend sur Terre en chuchotant !",
+            "Attention ! Mes lunettes de professeur viennent de faire la grimace à cause du bruit. On rallume le mode bibliothèque !",
+            "Mission secrète enclenchée : les premiers élèves qui deviennent aussi silencieux qu'une crêpe gagnent mon admiration éternelle !",
+            "Ouh là là ! Même mon crayon a mal à la tête ! Donnez-lui cinq minutes de paix royale, s'il vous plaît.",
+            "Le détecteur de moulin à paroles tourne dans le rouge ! Appuyez vite sur le bouton pause de votre bouche, petits rigolos !",
+            "Bip ! Vos voisins de l'autre école demandent si c'est un concert de rock ici. Baissez le son, les vedettes !",
+            "On met nos voix en mode petite souris en pantoufles pendant quelques minutes, s'il vous plaît !",
+            "Attention, on dirait mes petits Takis préférés qui font la fête ! Baissez un peu le volume, s'il vous plaît !"
+        ];
+
+        // ============================================================
+        // 2. ÉTAT GLOBAL DE L'APPLICATION ET RÉFÉRENCES DOM
+        // ============================================================
+        let selectedSound = 'cloche';
+        let selectedStorytellerId = 'conteur_village';
+        let customMessages = loadCustomMessages();
+        let pendingDeleteIndex = null;
+        let pendingDeleteTimer = null;
+
+        let currentRunId = 0;
+        let isRunning = false;
+        let stopAfterCurrentPass = false;
+
+        // Audio Web API (chaîne séparée : compresseur puissant pour les signaux, timbre pur et dynamique pour la voix)
+        let audioCtx = null;
+        let sfxCompressorNode = null;
+        let sfxGainNode = null;
+        let voiceWarmthFilter = null;
+        let voicePresenceFilter = null;
+        let voiceLimiterNode = null;
+        let voiceGainNode = null;
+        let masterGainNode = null;
+        let activeOscillators = [];
+        let activeSoundTimer = null;
+        let activeSoundResolve = null;
+
+        // Clips audio humains enregistrés ou importés par message (IndexedDB + cache mémoire)
+        const CLIP_DB_NAME = 'alarme_classe_clips_db_v1';
+        const CLIP_STORE_NAME = 'voice_clips';
+        let clipDbPromise = null;
+        const customClipsMap = new Map(); // msgText -> { blob, url, source }
+        let mediaRecorder = null;
+        let recordingStream = null;
+        let recordingChunks = [];
+        let isRecordingClip = false;
+        let recordingTargetMsg = '';
+        let pendingRemoveClip = false;
+        let pendingRemoveClipTimer = null;
+
+        // Lecture vocale (IA Gemini TTS & navigateur)
+        let activeAudioEl = null;
+        let activeBufferSource = null;
+        let activeUtterance = null;
+        let activeVoiceStopper = null;
+        let activeFetchController = null;
+        let feedbackTimer = null;
+        const ttsCache = new Map();
+
+        // Éléments DOM
+        const appCard = document.getElementById('appCard');
+        const statusDot = document.getElementById('statusDot');
+        const statusBadgeText = document.getElementById('statusBadgeText');
+        const fullscreenBtn = document.getElementById('fullscreenBtn');
+        const fullscreenIcon = document.getElementById('fullscreenIcon');
+        const fullscreenLabel = document.getElementById('fullscreenLabel');
+
+        const liveBanner = document.getElementById('liveBanner');
+        const eqBars = document.getElementById('eqBars');
+        const liveStageLabel = document.getElementById('liveStageLabel');
+        const liveMessageText = document.getElementById('liveMessageText');
+        const voiceEngineBadge = document.getElementById('voiceEngineBadge');
+        const voiceEngineStatusLine = document.getElementById('voiceEngineStatusLine');
+
+        const stopBtn = document.getElementById('stopBtn');
+        const stopAfterPassBtn = document.getElementById('stopAfterPassBtn');
+        const inlineStopBtn = document.getElementById('inlineStopBtn');
+        const floatingStopBtn = document.getElementById('floatingStopBtn');
+
+        const feedbackBanner = document.getElementById('feedbackBanner');
+        const soundGrid = document.getElementById('soundGrid');
+        const storytellerGrid = document.getElementById('storytellerGrid');
+        const voiceStyleSelect = document.getElementById('voiceStyleSelect');
+        const rerollVoiceBtn = document.getElementById('rerollVoiceBtn');
+        const testVoiceBtn = document.getElementById('testVoiceBtn');
+        const customClipBadge = document.getElementById('customClipBadge');
+        const customClipHelp = document.getElementById('customClipHelp');
+        const recordClipBtn = document.getElementById('recordClipBtn');
+        const importClipBtn = document.getElementById('importClipBtn');
+        const removeClipBtn = document.getElementById('removeClipBtn');
+        const importClipInput = document.getElementById('importClipInput');
+
+        const messageCountBadge = document.getElementById('messageCountBadge');
+        const toggleMessagesListBtn = document.getElementById('toggleMessagesListBtn');
+        const messageSelect = document.getElementById('messageSelect');
+        const messagesListDrawer = document.getElementById('messagesListDrawer');
+        const customMsgInput = document.getElementById('customMsgInput');
+        const addCustomBtn = document.getElementById('addCustomBtn');
+
+        const mainTriggerBtn = document.getElementById('mainTriggerBtn');
+        const randomTriggerBtn = document.getElementById('randomTriggerBtn');
+
+        const volumeRange = document.getElementById('volumeRange');
+        const volumeValue = document.getElementById('volumeValue');
+        const rateRange = document.getElementById('rateRange');
+        const rateValue = document.getElementById('rateValue');
+        const repeatSelect = document.getElementById('repeatSelect');
+        const ttsEngineSelect = document.getElementById('ttsEngineSelect');
+        const voiceSelect = document.getElementById('voiceSelect');
+        const pitchControlGroup = document.getElementById('pitchControlGroup');
+        const pitchRange = document.getElementById('pitchRange');
+        const pitchValue = document.getElementById('pitchValue');
+
+        // ============================================================
+        // 3. UTILITAIRES GÉNÉRAUX ET STOCKAGE LOCAL SÉCURISÉ
+        // ============================================================
+        function wait(ms) {
+            return new Promise((resolve) => setTimeout(resolve, ms));
+        }
+
+        function loadCustomMessages() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY_CUSTOM_MSGS);
+                if (!raw) return [];
+                const parsed = JSON.parse(raw);
+                return Array.isArray(parsed)
+                    ? parsed.filter((m) => typeof m === 'string' && m.trim().length > 0)
+                    : [];
+            } catch (_) {
+                return [];
+            }
+        }
+
+        function saveCustomMessages() {
+            try {
+                localStorage.setItem(STORAGE_KEY_CUSTOM_MSGS, JSON.stringify(customMessages));
+            } catch (_) {
+                // Stockage indisponible dans un environnement restreint : ignoré
+            }
+        }
+
+        function loadPreferences() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY_PREFS);
+                if (!raw) return;
+                const prefs = JSON.parse(raw);
+                if (prefs.sound && SOUNDS_CONFIG.some((s) => s.id === prefs.sound)) {
+                    selectedSound = prefs.sound;
+                }
+                if (prefs.storyteller && STORYTELLERS.some((st) => st.id === prefs.storyteller)) {
+                    selectedStorytellerId = prefs.storyteller;
+                }
+                if (prefs.style && VOICE_STYLE_PROMPTS[prefs.style]) {
+                    voiceStyleSelect.value = prefs.style;
+                }
+                if (typeof prefs.volume === 'number' && prefs.volume >= 0 && prefs.volume <= 1.5) {
+                    volumeRange.value = String(prefs.volume);
+                    volumeValue.textContent = `${Math.round(prefs.volume * 100)}%`;
+                }
+                if (typeof prefs.rate === 'number' && prefs.rate >= 0.8 && prefs.rate <= 1.35) {
+                    rateRange.value = String(prefs.rate);
+                    rateValue.textContent = `${prefs.rate.toFixed(2)}×`;
+                }
+                if (prefs.repeat && ['1', '2', '3'].includes(String(prefs.repeat))) {
+                    repeatSelect.value = String(prefs.repeat);
+                }
+                if (prefs.engine && ['gemini', 'browser'].includes(prefs.engine)) {
+                    ttsEngineSelect.value = prefs.engine;
+                }
+                if (typeof prefs.pitch === 'number' && prefs.pitch >= 0.7 && prefs.pitch <= 1.4) {
+                    pitchRange.value = String(prefs.pitch);
+                    pitchValue.textContent = prefs.pitch.toFixed(2);
+                }
+                updatePitchVisibility();
+            } catch (_) {
+                // Ignore les préférences corrompues ou bloquées
+            }
+        }
+
+        function savePreferences() {
+            try {
+                const prefs = {
+                    sound: selectedSound,
+                    storyteller: selectedStorytellerId,
+                    style: voiceStyleSelect.value,
+                    volume: getConfiguredVolume(),
+                    rate: parseFloat(rateRange.value) || 1.0,
+                    repeat: parseInt(repeatSelect.value, 10) || 1,
+                    engine: ttsEngineSelect.value,
+                    pitch: parseFloat(pitchRange.value) || 1.05
+                };
+                localStorage.setItem(STORAGE_KEY_PREFS, JSON.stringify(prefs));
+            } catch (_) {
+                // Ignoré
+            }
+        }
+
+        function getAllMessages() {
+            return [...DEFAULT_MESSAGES, ...customMessages];
+        }
+
+        function getStoryteller(id) {
+            return STORYTELLERS.find((s) => s.id === id) || STORYTELLERS[0];
+        }
+
+        function getConfiguredVolume() {
+            const val = parseFloat(volumeRange.value);
+            if (Number.isNaN(val)) return 1.15;
+            return Math.min(1.5, Math.max(0, val));
+        }
+
+        function setStatus(text, dotClasses) {
+            statusBadgeText.textContent = text;
+            statusDot.className = `w-2.5 h-2.5 rounded-full ${dotClasses}`;
+        }
+
+        function showFeedback(text, tone = 'info') {
+            const styles = {
+                info: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+                success: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+                warning: 'bg-amber-50 text-amber-900 border-amber-300',
+                error: 'bg-red-50 text-red-800 border-red-200'
+            };
+            feedbackBanner.textContent = text;
+            feedbackBanner.className = `rounded-2xl px-4 py-2.5 text-sm font-semibold border transition-all animate-fade-in ${styles[tone] || styles.info}`;
+            if (feedbackTimer) clearTimeout(feedbackTimer);
+            feedbackTimer = setTimeout(() => {
+                feedbackBanner.classList.add('hidden');
+            }, 4500);
+        }
+
+        function updateEngineStatusUI(mode, detail = '') {
+            if (mode === 'human-clip') {
+                voiceEngineBadge.textContent = '🎧 Voix humaine';
+                voiceEngineBadge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-emerald-400/40 text-white border border-emerald-200/80';
+                voiceEngineStatusLine.textContent = '🎧 Lecture d’un enregistrement humain attaché à ce message (100 % naturel).';
+                voiceEngineStatusLine.className = 'text-xs font-bold text-emerald-800 leading-snug';
+            } else if (mode === 'ai') {
+                voiceEngineBadge.textContent = `✨ Voix IA (${detail})`;
+                voiceEngineBadge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-emerald-400/35 text-white border border-emerald-200/70';
+                voiceEngineStatusLine.textContent = `✅ Dernière lecture : Voix IA Conteur ultra-naturelle (${detail}). Clique sur « Nouvelle prise » pour varier l'intonation.`;
+                voiceEngineStatusLine.className = 'text-xs font-bold text-emerald-800 leading-snug';
+            } else if (mode === 'browser-fallback') {
+                voiceEngineBadge.textContent = '⚠️ Repli navigateur';
+                voiceEngineBadge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-amber-400/45 text-white border border-amber-200/80';
+                voiceEngineStatusLine.textContent = `⚠️ Voix IA inaccessible (${detail || 'hors ligne ou clé absente'}) — c'est la voix robotique du navigateur qui a parlé ! Ouvre l'app dans Preview (en ligne) ou attache ton propre audio humain ci-dessous.`;
+                voiceEngineStatusLine.className = 'text-xs font-bold text-amber-800 leading-snug';
+            } else if (mode === 'browser') {
+                voiceEngineBadge.textContent = '💻 Voix navigateur';
+                voiceEngineBadge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-white/25 text-white border border-white/40';
+                voiceEngineStatusLine.textContent = '💻 Mode hors ligne : voix française installée sur cet appareil.';
+                voiceEngineStatusLine.className = 'text-xs font-semibold text-slate-700 leading-snug';
+            } else {
+                voiceEngineBadge.className = 'hidden';
+            }
+        }
+
+        function setStopControlsVisible(visible, showAfterPass = false) {
+            stopBtn.classList.toggle('hidden', !visible);
+            inlineStopBtn.classList.toggle('hidden', !visible);
+            floatingStopBtn.classList.toggle('hidden', !visible);
+            if (!showAfterPass) {
+                stopAfterPassBtn.classList.add('hidden');
+            } else {
+                stopAfterPassBtn.classList.remove('hidden');
+                stopAfterPassBtn.disabled = false;
+                stopAfterPassBtn.innerHTML = '<span>⏭️</span><span>Arrêter après cette lecture</span>';
+            }
+        }
+
+        function updatePitchVisibility() {
+            const isBrowser = ttsEngineSelect.value === 'browser';
+            pitchControlGroup.classList.toggle('hidden', !isBrowser);
+        }
+
+        // ============================================================
+        // 4. RENDU DYNAMIQUE DES GRILLES (SONS, CONTEURS, MESSAGES)
+        // ============================================================
+        function renderSoundGrid() {
+            soundGrid.innerHTML = '';
+            SOUNDS_CONFIG.forEach((s) => {
+                const isActive = s.id === selectedSound;
+                const card = document.createElement('div');
+                card.className = [
+                    'relative flex items-center justify-between gap-2 p-3 rounded-2xl border-2 cursor-pointer transition-all select-none',
+                    isActive
+                        ? 'bg-blue-50 border-blue-600 shadow-md shadow-blue-100 ring-2 ring-blue-200'
+                        : 'bg-white border-slate-200 hover:border-blue-300 hover:bg-slate-50'
+                ].join(' ');
+                card.setAttribute('role', 'button');
+                card.setAttribute('tabindex', '0');
+                card.setAttribute('aria-pressed', String(isActive));
+
+                const info = document.createElement('div');
+                info.className = 'flex items-center gap-2.5 min-w-0';
+
+                const iconEl = document.createElement('span');
+                iconEl.className = 'text-2xl shrink-0';
+                iconEl.textContent = s.emoji;
+
+                const textWrap = document.createElement('div');
+                textWrap.className = 'min-w-0';
+
+                const titleEl = document.createElement('p');
+                titleEl.className = `text-sm font-extrabold truncate ${isActive ? 'text-blue-900' : 'text-slate-800'}`;
+                titleEl.textContent = s.label;
+
+                const metaEl = document.createElement('p');
+                metaEl.className = `text-[11px] font-semibold truncate ${isActive ? 'text-blue-700' : 'text-slate-500'}`;
+                metaEl.textContent = `${s.duration} • ${s.desc}`;
+
+                textWrap.appendChild(titleEl);
+                textWrap.appendChild(metaEl);
+                info.appendChild(iconEl);
+                info.appendChild(textWrap);
+
+                const previewBtn = document.createElement('button');
+                previewBtn.type = 'button';
+                previewBtn.title = `Écouter ${s.label}`;
+                previewBtn.className = 'w-9 h-9 rounded-xl bg-white hover:bg-blue-600 hover:text-white text-blue-600 border border-blue-200 shadow-sm flex items-center justify-center text-xs shrink-0 active:scale-90 transition';
+                previewBtn.textContent = '▶️';
+                previewBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    testSound(s.id);
+                });
+
+                card.appendChild(info);
+                card.appendChild(previewBtn);
+                card.addEventListener('click', () => selectSound(s.id));
+                card.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        selectSound(s.id);
+                    }
+                });
+
+                soundGrid.appendChild(card);
+            });
+        }
+
+        function selectSound(soundId) {
+            selectedSound = soundId;
+            renderSoundGrid();
+            savePreferences();
+        }
+
+        function renderStorytellerGrid() {
+            storytellerGrid.innerHTML = '';
+            STORYTELLERS.forEach((st) => {
+                const isActive = st.id === selectedStorytellerId;
+                const card = document.createElement('div');
+                card.className = [
+                    'flex items-start justify-between gap-3 p-3.5 rounded-2xl border-2 cursor-pointer transition-all select-none',
+                    isActive
+                        ? 'bg-indigo-50 border-indigo-600 shadow-md shadow-indigo-100 ring-2 ring-indigo-200'
+                        : 'bg-white border-slate-200 hover:border-indigo-300 hover:bg-slate-50'
+                ].join(' ');
+                card.setAttribute('role', 'button');
+                card.setAttribute('tabindex', '0');
+                card.setAttribute('aria-pressed', String(isActive));
+
+                const left = document.createElement('div');
+                left.className = 'flex items-start gap-3 min-w-0';
+
+                const avatar = document.createElement('div');
+                avatar.className = `w-11 h-11 rounded-2xl flex items-center justify-center text-2xl shrink-0 ${isActive ? 'bg-indigo-600/10' : 'bg-slate-100'}`;
+                avatar.textContent = st.emoji;
+
+                const txt = document.createElement('div');
+                txt.className = 'min-w-0';
+
+                const headerRow = document.createElement('div');
+                headerRow.className = 'flex flex-wrap items-center gap-1.5';
+
+                const nameEl = document.createElement('p');
+                nameEl.className = `text-sm font-extrabold ${isActive ? 'text-indigo-950' : 'text-slate-800'}`;
+                nameEl.textContent = st.label;
+
+                const badgeEl = document.createElement('span');
+                badgeEl.className = `text-[10px] font-extrabold px-2 py-0.5 rounded-full ${isActive ? 'bg-indigo-200 text-indigo-900' : 'bg-slate-100 text-slate-600'}`;
+                badgeEl.textContent = st.badge;
+
+                headerRow.appendChild(nameEl);
+                headerRow.appendChild(badgeEl);
+
+                const descEl = document.createElement('p');
+                descEl.className = 'text-xs text-slate-600 mt-1 leading-snug';
+                descEl.textContent = st.desc;
+
+                txt.appendChild(headerRow);
+                txt.appendChild(descEl);
+                left.appendChild(avatar);
+                left.appendChild(txt);
+
+                const playBtn = document.createElement('button');
+                playBtn.type = 'button';
+                playBtn.title = `Écouter un extrait de ${st.label}`;
+                playBtn.className = 'w-10 h-10 rounded-xl bg-white hover:bg-indigo-600 hover:text-white text-indigo-600 border border-indigo-200 shadow-sm flex items-center justify-center text-sm shrink-0 active:scale-90 transition';
+                playBtn.textContent = '▶️';
+                playBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    selectStoryteller(st.id);
+                    testVoice();
+                });
+
+                card.appendChild(left);
+                card.appendChild(playBtn);
+                card.addEventListener('click', () => selectStoryteller(st.id));
+                card.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        selectStoryteller(st.id);
+                    }
+                });
+
+                storytellerGrid.appendChild(card);
+            });
+        }
+
+        function selectStoryteller(voiceId) {
+            selectedStorytellerId = voiceId;
+            renderStorytellerGrid();
+            savePreferences();
+        }
+
+        function renderMessages(preferredValue = null) {
+            const previousVal = preferredValue !== null ? preferredValue : messageSelect.value;
+            const allMsgs = getAllMessages();
+            messageCountBadge.textContent = String(allMsgs.length);
+
+            // Mise à jour du <select>
+            messageSelect.innerHTML = '';
+            allMsgs.forEach((msg, index) => {
+                const opt = document.createElement('option');
+                opt.value = msg;
+                const isCustom = index >= DEFAULT_MESSAGES.length;
+                opt.textContent = `${index + 1}. ${isCustom ? '★ ' : ''}${msg}`;
+                messageSelect.appendChild(opt);
+            });
+
+            if (previousVal && allMsgs.includes(previousVal)) {
+                messageSelect.value = previousVal;
+            } else {
+                messageSelect.value = allMsgs[0];
+            }
+
+            // Mise à jour de la liste visuelle dépliable
+            messagesListDrawer.innerHTML = '';
+            allMsgs.forEach((msg, index) => {
+                const isCustom = index >= DEFAULT_MESSAGES.length;
+                const customIdx = index - DEFAULT_MESSAGES.length;
+                const isSelected = messageSelect.value === msg;
+
+                const row = document.createElement('div');
+                row.className = [
+                    'flex items-center justify-between gap-2 px-3 py-2 rounded-xl border transition cursor-pointer',
+                    isSelected
+                        ? 'bg-blue-50 border-blue-400 text-blue-950 font-bold'
+                        : 'bg-white border-slate-200 hover:bg-slate-100 text-slate-700 font-medium'
+                ].join(' ');
+
+                const label = document.createElement('span');
+                label.className = 'text-xs sm:text-sm leading-snug flex-1 min-w-0';
+                label.textContent = `${index + 1}. ${isCustom ? '★ ' : ''}${msg}`;
+
+                row.appendChild(label);
+                row.addEventListener('click', () => {
+                    messageSelect.value = msg;
+                    renderMessages(msg);
+                    showFeedback(`Message #${index + 1} sélectionné.`, 'info');
+                });
+
+                if (isCustom) {
+                    const isArmed = pendingDeleteIndex === customIdx;
+                    const delBtn = document.createElement('button');
+                    delBtn.type = 'button';
+                    delBtn.className = isArmed
+                        ? 'px-2.5 py-1 rounded-lg bg-red-600 text-white text-[11px] font-extrabold shrink-0 transition'
+                        : 'px-2 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold shrink-0 transition';
+                    delBtn.textContent = isArmed ? 'Confirmer ?' : '🗑️';
+                    delBtn.title = isArmed ? 'Clique encore pour supprimer' : 'Supprimer cette phrase';
+                    delBtn.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        handleDeleteCustomMessage(customIdx);
+                    });
+                    row.appendChild(delBtn);
+                }
+
+                messagesListDrawer.appendChild(row);
+            });
+        }
+
+        function addCustomMessage() {
+            const text = customMsgInput.value.trim();
+            if (!text) {
+                showFeedback('Écris d’abord une phrase rigolote avant de cliquer sur Ajouter.', 'warning');
+                customMsgInput.focus();
+                return;
+            }
+            if (getAllMessages().some((m) => m.toLowerCase() === text.toLowerCase())) {
+                messageSelect.value = getAllMessages().find((m) => m.toLowerCase() === text.toLowerCase());
+                renderMessages(messageSelect.value);
+                customMsgInput.value = '';
+                showFeedback('Cette phrase est déjà dans ta liste — elle est sélectionnée !', 'info');
+                return;
+            }
+            customMessages.push(text);
+            saveCustomMessages();
+            customMsgInput.value = '';
+            renderMessages(text);
+            showFeedback('✅ Phrase personnalisée ajoutée et sauvegardée !', 'success');
+        }
+
+        function handleDeleteCustomMessage(customIdx) {
+            // Double clic sécurisé (remplace confirm(), interdit dans l'environnement)
+            if (pendingDeleteIndex !== customIdx) {
+                pendingDeleteIndex = customIdx;
+                renderMessages();
+                if (pendingDeleteTimer) clearTimeout(pendingDeleteTimer);
+                pendingDeleteTimer = setTimeout(() => {
+                    pendingDeleteIndex = null;
+                    renderMessages();
+                }, 4000);
+                return;
+            }
+
+            if (pendingDeleteTimer) clearTimeout(pendingDeleteTimer);
+            pendingDeleteIndex = null;
+            const removed = customMessages.splice(customIdx, 1)[0];
+            saveCustomMessages();
+            const fallback = messageSelect.value === removed ? DEFAULT_MESSAGES[0] : messageSelect.value;
+            renderMessages(fallback);
+            showFeedback('🗑️ Phrase personnalisée supprimée.', 'info');
+        }
+
+        // ============================================================
+        // 5. MOTEUR AUDIO WEB API (SIGNAUX PROLONGÉS 5,6 À 6,6 S)
+        // ============================================================
+        function applyGainLevels() {
+            const vol = getConfiguredVolume();
+            if (audioCtx) {
+                const now = audioCtx.currentTime;
+                // Signaux : bien présents pour couper le brouhaha de la classe
+                if (sfxGainNode) sfxGainNode.gain.setTargetAtTime(vol * 1.45, now, 0.02);
+                // Voix : gain propre et naturel (ne sature jamais, préserve les respirations et nuances)
+                if (voiceGainNode) voiceGainNode.gain.setTargetAtTime(Math.min(1.25, vol * 0.98), now, 0.02);
+                if (masterGainNode) masterGainNode.gain.setTargetAtTime(vol, now, 0.02);
+            }
+            if (activeAudioEl) {
+                activeAudioEl.volume = Math.min(1, vol);
+            }
+        }
+
+        async function getAudioContext() {
+            const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+            if (!AudioContextClass) {
+                throw new Error('Web Audio API non prise en charge par ce navigateur.');
+            }
+            if (!audioCtx) {
+                audioCtx = new AudioContextClass();
+
+                // 1. Chaîne dédiée aux SIGNAUX SONORES (compresseur franc pour un fort impact)
+                sfxCompressorNode = audioCtx.createDynamicsCompressor();
+                sfxCompressorNode.threshold.setValueAtTime(-14, audioCtx.currentTime);
+                sfxCompressorNode.knee.setValueAtTime(14, audioCtx.currentTime);
+                sfxCompressorNode.ratio.setValueAtTime(6, audioCtx.currentTime);
+                sfxCompressorNode.attack.setValueAtTime(0.005, audioCtx.currentTime);
+                sfxCompressorNode.release.setValueAtTime(0.16, audioCtx.currentTime);
+                sfxCompressorNode.connect(audioCtx.destination);
+
+                sfxGainNode = audioCtx.createGain();
+                sfxGainNode.connect(sfxCompressorNode);
+
+                masterGainNode = audioCtx.createGain();
+                masterGainNode.connect(sfxCompressorNode);
+
+                // 2. Chaîne studio dédiée à la VOIX (chaleureuse, claire, dynamique préservée)
+                voiceWarmthFilter = audioCtx.createBiquadFilter();
+                voiceWarmthFilter.type = 'lowshelf';
+                voiceWarmthFilter.frequency.setValueAtTime(185, audioCtx.currentTime);
+                voiceWarmthFilter.gain.setValueAtTime(1.5, audioCtx.currentTime);
+
+                voicePresenceFilter = audioCtx.createBiquadFilter();
+                voicePresenceFilter.type = 'peaking';
+                voicePresenceFilter.frequency.setValueAtTime(3100, audioCtx.currentTime);
+                voicePresenceFilter.Q.setValueAtTime(1.1, audioCtx.currentTime);
+                voicePresenceFilter.gain.setValueAtTime(1.2, audioCtx.currentTime);
+
+                // Limiteur très doux pour éviter l'écrêtage sans aplatir les intonations humaines
+                voiceLimiterNode = audioCtx.createDynamicsCompressor();
+                voiceLimiterNode.threshold.setValueAtTime(-3, audioCtx.currentTime);
+                voiceLimiterNode.knee.setValueAtTime(10, audioCtx.currentTime);
+                voiceLimiterNode.ratio.setValueAtTime(2.5, audioCtx.currentTime);
+                voiceLimiterNode.attack.setValueAtTime(0.012, audioCtx.currentTime);
+                voiceLimiterNode.release.setValueAtTime(0.22, audioCtx.currentTime);
+
+                voiceGainNode = audioCtx.createGain();
+                voiceGainNode.connect(voiceWarmthFilter);
+                voiceWarmthFilter.connect(voicePresenceFilter);
+                voicePresenceFilter.connect(voiceLimiterNode);
+                voiceLimiterNode.connect(audioCtx.destination);
+            }
+            if (audioCtx.state === 'suspended') {
+                await audioCtx.resume();
+            }
+            applyGainLevels();
+            return audioCtx;
+        }
+
+        function registerOsc(osc) {
+            activeOscillators.push(osc);
+            return osc;
+        }
+
+        function stopActiveAudioNodes() {
+            if (activeSoundTimer) {
+                clearTimeout(activeSoundTimer);
+                activeSoundTimer = null;
+            }
+            activeOscillators.forEach((osc) => {
+                try {
+                    osc.stop();
+                    osc.disconnect();
+                } catch (_) {
+                    // Déjà arrêté
+                }
+            });
+            activeOscillators = [];
+
+            if (activeSoundResolve) {
+                const resolve = activeSoundResolve;
+                activeSoundResolve = null;
+                resolve();
+            }
+        }
+
+        async function playSound(type) {
+            if (getConfiguredVolume() === 0) {
+                showFeedback('⚠️ Le volume général est à 0 % ! Monte le curseur.', 'warning');
+                return;
+            }
+
+            let ctx;
+            try {
+                ctx = await getAudioContext();
+            } catch (_) {
+                showFeedback('Impossible d’initialiser le son dans ce navigateur.', 'error');
+                return;
+            }
+
+            stopActiveAudioNodes();
+            const now = ctx.currentTime;
+            const out = sfxGainNode || masterGainNode || ctx.destination;
+            let durationMs = 5800;
+
+            if (type === 'cloche') {
+                // Grande cloche d'école rythmée : 4 volées doubles éclatantes (~6,0 s)
+                const bursts = [0, 1.45, 2.90, 4.35];
+                bursts.forEach((burstStart) => {
+                    [0, 0.36].forEach((sub) => {
+                        const t = now + burstStart + sub;
+                        [880, 1760, 2637, 3520].forEach((freq, i) => {
+                            const osc = registerOsc(ctx.createOscillator());
+                            const gain = ctx.createGain();
+                            osc.type = i === 3 ? 'triangle' : 'sine';
+                            osc.frequency.setValueAtTime(freq, t);
+                            const peak = i === 0 ? 0.50 : (i === 1 ? 0.24 : (i === 2 ? 0.12 : 0.06));
+                            const tail = i === 0 ? 1.05 : 0.65;
+                            gain.gain.setValueAtTime(0.001, t);
+                            gain.gain.linearRampToValueAtTime(peak, t + 0.015);
+                            gain.gain.exponentialRampToValueAtTime(0.001, t + tail);
+                            osc.connect(gain);
+                            gain.connect(out);
+                            osc.start(t);
+                            osc.stop(t + tail + 0.05);
+                        });
+                    });
+                });
+                durationMs = 6000;
+            } else if (type === 'robot') {
+                // Séquence robotique entraînante et comique (~5,8 s)
+                const phrase = [
+                    { f: 440, d: 0.14 }, { f: 880, d: 0.14 }, { f: 330, d: 0.14 },
+                    { f: 660, d: 0.16 }, { f: 523.25, d: 0.22 }, { f: 987.77, d: 0.18 }
+                ];
+                const filter = ctx.createBiquadFilter();
+                filter.type = 'lowpass';
+                filter.frequency.setValueAtTime(2200, now);
+                filter.connect(out);
+
+                let t = now;
+                for (let loop = 0; loop < 4; loop++) {
+                    const transpose = loop === 2 ? 1.12 : (loop === 3 ? 0.94 : 1.0);
+                    phrase.forEach((n) => {
+                        const osc = registerOsc(ctx.createOscillator());
+                        const gain = ctx.createGain();
+                        osc.type = 'square';
+                        osc.frequency.setValueAtTime(n.f * transpose, t);
+                        gain.gain.setValueAtTime(0.001, t);
+                        gain.gain.linearRampToValueAtTime(0.28, t + 0.012);
+                        gain.gain.exponentialRampToValueAtTime(0.001, t + n.d);
+                        osc.connect(gain);
+                        gain.connect(filter);
+                        osc.start(t);
+                        osc.stop(t + n.d + 0.02);
+                        t += n.d + 0.04;
+                    });
+                    t += 0.18;
+                }
+                durationMs = 5800;
+            } else if (type === 'sousmarin') {
+                // Alerte de plongée prolongée : 4 balayages sirène + 4 pings sonar (~6,3 s)
+                const siren = registerOsc(ctx.createOscillator());
+                const sGain = ctx.createGain();
+                siren.type = 'triangle';
+                siren.frequency.setValueAtTime(440, now);
+                for (let i = 0; i < 4; i++) {
+                    const base = now + i * 1.48;
+                    siren.frequency.linearRampToValueAtTime(920, base + 0.70);
+                    siren.frequency.linearRampToValueAtTime(420, base + 1.40);
+                }
+                sGain.gain.setValueAtTime(0.001, now);
+                sGain.gain.linearRampToValueAtTime(0.52, now + 0.10);
+                sGain.gain.setValueAtTime(0.50, now + 5.75);
+                sGain.gain.exponentialRampToValueAtTime(0.001, now + 6.10);
+                siren.connect(sGain);
+                sGain.connect(out);
+                siren.start(now);
+                siren.stop(now + 6.15);
+
+                [0.15, 1.65, 3.15, 4.65].forEach((offset) => {
+                    const t = now + offset;
+                    const ping = registerOsc(ctx.createOscillator());
+                    const pGain = ctx.createGain();
+                    ping.type = 'sine';
+                    ping.frequency.setValueAtTime(1480, t);
+                    pGain.gain.setValueAtTime(0.001, t);
+                    pGain.gain.linearRampToValueAtTime(0.32, t + 0.015);
+                    pGain.gain.exponentialRampToValueAtTime(0.001, t + 0.95);
+                    ping.connect(pGain);
+                    pGain.connect(out);
+                    ping.start(t);
+                    ping.stop(t + 1.0);
+                });
+                durationMs = 6300;
+            } else if (type === 'klaxon') {
+                // Parade rigolote de doubles klaxons / coin-coin (~5,7 s)
+                const groups = [0, 1.35, 2.75, 4.15];
+                groups.forEach((g, idx) => {
+                    const subHits = idx === 3 ? [0, 0.30, 0.60, 0.95] : [0, 0.34];
+                    subHits.forEach((offset, sIdx) => {
+                        const t = now + g + offset;
+                        const osc = registerOsc(ctx.createOscillator());
+                        const osc2 = registerOsc(ctx.createOscillator());
+                        const filter = ctx.createBiquadFilter();
+                        const gain = ctx.createGain();
+                        const fStart = (sIdx % 2 === 0 ? 330 : 295) * (idx === 2 ? 1.08 : (idx === 3 && sIdx === 3 ? 1.15 : 1.0));
+                        osc.type = 'sawtooth';
+                        osc2.type = 'sawtooth';
+                        const noteLen = idx === 3 && sIdx === 3 ? 0.42 : 0.25;
+                        osc.frequency.setValueAtTime(fStart, t);
+                        osc.frequency.linearRampToValueAtTime(fStart * 0.78, t + noteLen);
+                        osc2.frequency.setValueAtTime(fStart * 1.015, t);
+                        osc2.frequency.linearRampToValueAtTime(fStart * 0.80, t + noteLen);
+                        filter.type = 'bandpass';
+                        filter.frequency.setValueAtTime(980, t);
+                        filter.Q.setValueAtTime(2.2, t);
+                        gain.gain.setValueAtTime(0.001, t);
+                        gain.gain.linearRampToValueAtTime(0.65, t + 0.02);
+                        gain.gain.exponentialRampToValueAtTime(0.001, t + noteLen + 0.04);
+                        osc.connect(filter);
+                        osc2.connect(filter);
+                        filter.connect(gain);
+                        gain.connect(out);
+                        osc.start(t);
+                        osc2.start(t);
+                        osc.stop(t + noteLen + 0.07);
+                        osc2.stop(t + noteLen + 0.07);
+                    });
+                });
+                durationMs = 5700;
+            } else if (type === 'spatial') {
+                // Atterrissage de soucoupe volante sur 3 vagues + étincelles (~6,1 s)
+                const osc = registerOsc(ctx.createOscillator());
+                const lfo = registerOsc(ctx.createOscillator());
+                const lfoGain = ctx.createGain();
+                const gain = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(360, now);
+                osc.frequency.exponentialRampToValueAtTime(1240, now + 1.15);
+                osc.frequency.exponentialRampToValueAtTime(380, now + 2.15);
+                osc.frequency.exponentialRampToValueAtTime(1380, now + 3.25);
+                osc.frequency.exponentialRampToValueAtTime(340, now + 4.35);
+                osc.frequency.exponentialRampToValueAtTime(980, now + 5.15);
+                osc.frequency.exponentialRampToValueAtTime(290, now + 5.95);
+                lfo.type = 'sine';
+                lfo.frequency.setValueAtTime(15, now);
+                lfoGain.gain.setValueAtTime(52, now);
+                lfo.connect(lfoGain);
+                lfoGain.connect(osc.frequency);
+                gain.gain.setValueAtTime(0.001, now);
+                gain.gain.linearRampToValueAtTime(0.48, now + 0.12);
+                gain.gain.setValueAtTime(0.44, now + 5.5);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 6.0);
+                osc.connect(gain);
+                gain.connect(out);
+                osc.start(now);
+                lfo.start(now);
+                osc.stop(now + 6.05);
+                lfo.stop(now + 6.05);
+
+                [0.4, 1.8, 3.0, 4.2, 5.1].forEach((off, i) => {
+                    const t = now + off;
+                    const blip = registerOsc(ctx.createOscillator());
+                    const bGain = ctx.createGain();
+                    blip.type = 'triangle';
+                    blip.frequency.setValueAtTime(900 + i * 240, t);
+                    blip.frequency.exponentialRampToValueAtTime(1800 + i * 180, t + 0.18);
+                    bGain.gain.setValueAtTime(0.001, t);
+                    bGain.gain.linearRampToValueAtTime(0.24, t + 0.01);
+                    bGain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+                    blip.connect(bGain);
+                    bGain.connect(out);
+                    blip.start(t);
+                    blip.stop(t + 0.24);
+                });
+                durationMs = 6100;
+            } else if (type === 'gong') {
+                // Double gong zen majestueux à longue vibration (~6,6 s)
+                [0, 2.85].forEach((offset) => {
+                    const t = now + offset;
+                    [164.81, 246.94, 329.63, 493.88].forEach((freq, i) => {
+                        const osc = registerOsc(ctx.createOscillator());
+                        const gain = ctx.createGain();
+                        osc.type = i === 0 ? 'sine' : 'triangle';
+                        osc.frequency.setValueAtTime(freq, t);
+                        const amp = i === 0 ? 0.56 : (i === 1 ? 0.26 : (i === 2 ? 0.16 : 0.09));
+                        gain.gain.setValueAtTime(0.001, t);
+                        gain.gain.linearRampToValueAtTime(amp, t + 0.05);
+                        gain.gain.exponentialRampToValueAtTime(0.001, t + 3.55);
+                        osc.connect(gain);
+                        gain.connect(out);
+                        osc.start(t);
+                        osc.stop(t + 3.60);
+                    });
+                });
+                durationMs = 6600;
+            } else if (type === 'boing') {
+                // Symphonie de 4 ressorts cartoon rebondissants (~5,9 s)
+                [0, 1.45, 2.85, 4.25].forEach((offset, i) => {
+                    const t = now + offset;
+                    const osc = registerOsc(ctx.createOscillator());
+                    const lfo = registerOsc(ctx.createOscillator());
+                    const lfoGain = ctx.createGain();
+                    const gain = ctx.createGain();
+                    const baseFreq = 155 + (i % 2) * 35;
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(baseFreq, t);
+                    osc.frequency.exponentialRampToValueAtTime(baseFreq * 3.5, t + 0.28);
+                    osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.45, t + 1.15);
+                    lfo.type = 'sine';
+                    lfo.frequency.setValueAtTime(16, t);
+                    lfoGain.gain.setValueAtTime(92, t);
+                    lfoGain.gain.exponentialRampToValueAtTime(6, t + 1.25);
+                    lfo.connect(lfoGain);
+                    lfoGain.connect(osc.frequency);
+                    gain.gain.setValueAtTime(0.001, t);
+                    gain.gain.linearRampToValueAtTime(0.58, t + 0.02);
+                    gain.gain.exponentialRampToValueAtTime(0.001, t + 1.32);
+                    osc.connect(gain);
+                    gain.connect(out);
+                    osc.start(t);
+                    lfo.start(t);
+                    osc.stop(t + 1.35);
+                    lfo.stop(t + 1.35);
+                });
+                durationMs = 5900;
+            } else if (type === 'sifflet') {
+                // Cadence énergique de sifflet d'arbitre (court-court-long × 2, ~5,6 s)
+                const hits = [
+                    { s: 0.00, d: 0.42 }, { s: 0.65, d: 0.42 }, { s: 1.32, d: 0.95 },
+                    { s: 2.70, d: 0.42 }, { s: 3.35, d: 0.42 }, { s: 4.02, d: 1.20 }
+                ];
+                hits.forEach((hit) => {
+                    const t = now + hit.s;
+                    const osc = registerOsc(ctx.createOscillator());
+                    const lfo = registerOsc(ctx.createOscillator());
+                    const lfoGain = ctx.createGain();
+                    const gain = ctx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(2280, t);
+                    lfo.type = 'sine';
+                    lfo.frequency.setValueAtTime(30, t);
+                    lfoGain.gain.setValueAtTime(110, t);
+                    lfo.connect(lfoGain);
+                    lfoGain.connect(osc.frequency);
+                    gain.gain.setValueAtTime(0.001, t);
+                    gain.gain.linearRampToValueAtTime(0.32, t + 0.02);
+                    gain.gain.setValueAtTime(0.30, t + hit.d - 0.06);
+                    gain.gain.exponentialRampToValueAtTime(0.001, t + hit.d);
+                    osc.connect(gain);
+                    gain.connect(out);
+                    osc.start(t);
+                    lfo.start(t);
+                    osc.stop(t + hit.d + 0.04);
+                    lfo.stop(t + hit.d + 0.04);
+                });
+                durationMs = 5600;
+            }
+
+            return new Promise((resolve) => {
+                activeSoundResolve = resolve;
+                activeSoundTimer = setTimeout(() => {
+                    activeSoundTimer = null;
+                    if (activeSoundResolve === resolve) {
+                        activeSoundResolve = null;
+                        activeOscillators = [];
+                        resolve();
+                    }
+                }, durationMs);
+            });
+        }
+
+        async function testSound(soundName) {
+            getAudioContext().catch(() => {});
+            selectSound(soundName);
+            const soundObj = SOUNDS_CONFIG.find((s) => s.id === soundName);
+
+            currentRunId++;
+            const runId = currentRunId;
+            stopActiveAudioNodes();
+            stopActiveVoice();
+
+            isRunning = true;
+            stopAfterCurrentPass = false;
+            liveBanner.classList.remove('hidden');
+            eqBars.classList.add('eq-active');
+            setStopControlsVisible(true, false);
+            updateEngineStatusUI('none');
+            liveStageLabel.textContent = `🔔 Test du signal sonore (${soundObj ? soundObj.duration : '~6 s'})...`;
+            liveMessageText.textContent = soundObj ? `${soundObj.emoji} ${soundObj.label}` : soundName;
+            setStatus('Test sonore', 'bg-red-300 animate-pulse');
+
+            await playSound(soundName);
+            if (runId !== currentRunId) return;
+
+            isRunning = false;
+            eqBars.classList.remove('eq-active');
+            setStopControlsVisible(false, false);
+            liveStageLabel.textContent = '✅ Test sonore terminé !';
+            setStatus('Prêt', 'bg-emerald-300');
+        }
+
+        // ============================================================
+        // 6. SYNTHÈSE VOCALE IA (CONTEURS) & REPLI NAVIGATEUR
+        // ============================================================
+        function base64ToArrayBuffer(base64) {
+            const binaryString = window.atob(base64);
+            const len = binaryString.length;
+            const bytes = new Uint8Array(len);
+            for (let i = 0; i < len; i++) {
+                bytes[i] = binaryString.charCodeAt(i);
+            }
+            return bytes.buffer;
+        }
+
+        function pcmToWav(pcm16, sampleRate) {
+            const numChannels = 1;
+            const bytesPerSample = 2;
+            const dataLength = pcm16.length * bytesPerSample;
+            const buffer = new ArrayBuffer(44 + dataLength);
+            const view = new DataView(buffer);
+
+            const writeStr = (offset, str) => {
+                for (let i = 0; i < str.length; i++) {
+                    view.setUint8(offset + i, str.charCodeAt(i));
+                }
+            };
+
+            writeStr(0, 'RIFF');
+            view.setUint32(4, 36 + dataLength, true);
+            writeStr(8, 'WAVE');
+            writeStr(12, 'fmt ');
+            view.setUint32(16, 16, true);
+            view.setUint16(20, 1, true); // PCM non compressé
+            view.setUint16(22, numChannels, true);
+            view.setUint32(24, sampleRate, true);
+            view.setUint32(28, sampleRate * numChannels * bytesPerSample, true);
+            view.setUint16(32, numChannels * bytesPerSample, true);
+            view.setUint16(34, 16, true); // 16 bits
+            writeStr(36, 'data');
+            view.setUint32(40, dataLength, true);
+
+            let offset = 44;
+            for (let i = 0; i < pcm16.length; i++) {
+                view.setInt16(offset, pcm16[i], true);
+                offset += 2;
+            }
+
+            return new Blob([buffer], { type: 'audio/wav' });
+        }
+
+        function cacheTtsEntry(key, entry) {
+            if (ttsCache.size >= MAX_TTS_CACHE) {
+                const oldestKey = ttsCache.keys().next().value;
+                const oldestEntry = ttsCache.get(oldestKey);
+                if (oldestEntry && oldestEntry.url) {
+                    try { URL.revokeObjectURL(oldestEntry.url); } catch (_) { /* ignoré */ }
+                }
+                ttsCache.delete(oldestKey);
+            }
+            ttsCache.set(key, entry);
+        }
+
+        function enhanceProsodyText(text) {
+            // Garde la ponctuation fluide et naturelle sans saccader la phrase avec des points de suspension forcés
+            return text.trim().replace(/\s+/g, ' ');
+        }
+
+        function buildStorytellerPrompt(text, voiceId, styleKey) {
+            const voice = getStoryteller(voiceId);
+            const styleObj = VOICE_STYLE_PROMPTS[styleKey] || VOICE_STYLE_PROMPTS.conteur_legende;
+            const spokenText = enhanceProsodyText(text);
+
+            // Structure studio recommandée : sépare nettement les consignes (en anglais) du texte exact à dire (en français)
+            return [
+                `# AUDIO PROFILE: ${voice.label}`,
+                voice.profile,
+                `Voice character: ${voice.voiceTexture}`,
+                '',
+                '## THE SCENE: A lively Quebec elementary school classroom',
+                'You are delivering a brief, affectionate, funny spoken reminder right after a playful alarm bell so the pupils smile, listen closely, and lower their voices.',
+                '',
+                "### DIRECTOR'S NOTES",
+                `Style: ${styleObj.style}`,
+                `Pacing: ${styleObj.pacing}`,
+                `Accent: ${voice.accent}`,
+                'Delivery rule: Read ONLY the exact French line under TRANSCRIPT with rich human melody, authentic breath, lively pitch variation, and zero robotic monotony. Do not read any header or note aloud.',
+                '',
+                '#### TRANSCRIPT',
+                spokenText
+            ].join('\n');
+        }
+
+        // Réessai silencieux avec backoff exponentiel (1s, 2s, 4s) sur erreurs transitoires
+        async function fetchWithRetry(url, options, maxRetries = 2) {
+            const delays = [1000, 2000, 4000];
+            for (let attempt = 0; attempt <= maxRetries; attempt++) {
+                try {
+                    const response = await fetch(url, options);
+                    if (response.ok) return response;
+
+                    let detailMsg = `HTTP ${response.status}`;
+                    try {
+                        const errJson = await response.json();
+                        const apiMsg = errJson?.error?.message;
+                        if (apiMsg) detailMsg = `HTTP ${response.status} : ${apiMsg.slice(0, 90)}`;
+                    } catch (_) { /* ignore si corps non JSON */ }
+
+                    // Ne pas réessayer les erreurs client définitives (sauf 429)
+                    if (response.status >= 400 && response.status < 500 && response.status !== 429) {
+                        throw new Error(detailMsg);
+                    }
+                    if (attempt === maxRetries) {
+                        throw new Error(detailMsg);
+                    }
+                } catch (err) {
+                    if (err && err.name === 'AbortError') throw err;
+                    if (err && /^HTTP 4\d\d/.test(err.message) && !err.message.startsWith('HTTP 429')) {
+                        throw err;
+                    }
+                    if (attempt === maxRetries) throw err;
+                }
+                await wait(delays[attempt] || 2000);
+                if (options && options.signal && options.signal.aborted) {
+                    const abortErr = new Error('Aborted');
+                    abortErr.name = 'AbortError';
+                    throw abortErr;
+                }
+            }
+        }
+
+        async function fetchGeminiTtsEntry(text, voiceId, styleKey, signal = null, forceRefresh = false) {
+            const voice = getStoryteller(voiceId);
+            const cacheKey = `v4|${voice.id}|${styleKey}|${text}`;
+            if (!forceRefresh && ttsCache.has(cacheKey)) {
+                return ttsCache.get(cacheKey);
+            }
+            if (forceRefresh && ttsCache.has(cacheKey)) {
+                const oldEntry = ttsCache.get(cacheKey);
+                if (oldEntry && oldEntry.url) {
+                    try { URL.revokeObjectURL(oldEntry.url); } catch (_) { /* ignoré */ }
+                }
+                ttsCache.delete(cacheKey);
+            }
+
+            const fullPrompt = buildStorytellerPrompt(text, voice.id, styleKey);
+            const payload = {
+                contents: [{
+                    parts: [{ text: fullPrompt }]
+                }],
+                generationConfig: {
+                    responseModalities: ['AUDIO'],
+                    speechConfig: {
+                        voiceConfig: {
+                            prebuiltVoiceConfig: { voiceName: voice.voiceName }
+                        }
+                    }
+                },
+                model: GEMINI_TTS_MODEL
+            };
+
+            const apiKey = ""; // Fournie automatiquement par l'environnement Canvas à l'exécution
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_TTS_MODEL}:generateContent?key=${apiKey}`;
+
+            const response = await fetchWithRetry(apiUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+                signal
+            });
+
+            const result = await response.json();
+            const part = result?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
+            const audioData = part?.inlineData?.data;
+            const mimeType = part?.inlineData?.mimeType || '';
+
+            if (!audioData || !mimeType.toLowerCase().startsWith('audio/')) {
+                throw new Error('Réponse audio IA incomplète');
+            }
+
+            const rateMatch = mimeType.match(/rate=(\d+)/i);
+            const sampleRate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
+            const pcmBuffer = base64ToArrayBuffer(audioData);
+            const alignedLength = pcmBuffer.byteLength - (pcmBuffer.byteLength % 2);
+            const pcm16 = new Int16Array(pcmBuffer, 0, alignedLength / 2);
+            const wavBlob = pcmToWav(pcm16, sampleRate);
+            const entry = {
+                url: URL.createObjectURL(wavBlob),
+                pcm16,
+                sampleRate
+            };
+
+            cacheTtsEntry(cacheKey, entry);
+            return entry;
+        }
+
+        // ============================================================
+        // 6B. GESTION DES ENREGISTREMENTS HUMAINS (MICRO / MP3 / WAV)
+        // ============================================================
+        function openClipDatabase() {
+            if (clipDbPromise) return clipDbPromise;
+            clipDbPromise = new Promise((resolve, reject) => {
+                if (!('indexedDB' in window)) {
+                    reject(new Error('IndexedDB indisponible'));
+                    return;
+                }
+                try {
+                    const req = indexedDB.open(CLIP_DB_NAME, 1);
+                    req.onupgradeneeded = () => {
+                        const db = req.result;
+                        if (!db.objectStoreNames.contains(CLIP_STORE_NAME)) {
+                            db.createObjectStore(CLIP_STORE_NAME, { keyPath: 'msg' });
+                        }
+                    };
+                    req.onsuccess = () => resolve(req.result);
+                    req.onerror = () => reject(req.error || new Error('Erreur IndexedDB'));
+                } catch (err) {
+                    reject(err);
+                }
+            });
+            return clipDbPromise;
+        }
+
+        async function loadAllCustomClips() {
+            try {
+                const db = await openClipDatabase();
+                await new Promise((resolve) => {
+                    const tx = db.transaction(CLIP_STORE_NAME, 'readonly');
+                    const req = tx.objectStore(CLIP_STORE_NAME).getAll();
+                    req.onsuccess = () => {
+                        (req.result || []).forEach((record) => {
+                            if (record && record.msg && record.blob instanceof Blob) {
+                                customClipsMap.set(record.msg, {
+                                    blob: record.blob,
+                                    url: URL.createObjectURL(record.blob),
+                                    source: record.source || 'audio'
+                                });
+                            }
+                        });
+                        resolve();
+                    };
+                    req.onerror = () => resolve();
+                });
+            } catch (_) {
+                // Stockage IndexedDB non disponible : les clips restent en mémoire pour la session
+            }
+            refreshCustomClipUI();
+        }
+
+        async function saveCustomClip(msg, blob, source = 'audio') {
+            const old = customClipsMap.get(msg);
+            if (old && old.url) {
+                try { URL.revokeObjectURL(old.url); } catch (_) { /* ignoré */ }
+            }
+            const url = URL.createObjectURL(blob);
+            customClipsMap.set(msg, { blob, url, source });
+            refreshCustomClipUI();
+
+            try {
+                const db = await openClipDatabase();
+                await new Promise((resolve, reject) => {
+                    const tx = db.transaction(CLIP_STORE_NAME, 'readwrite');
+                    tx.objectStore(CLIP_STORE_NAME).put({ msg, blob, source, updatedAt: Date.now() });
+                    tx.oncomplete = () => resolve();
+                    tx.onerror = () => reject(tx.error);
+                });
+            } catch (_) {
+                showFeedback('Audio actif pour cette session (stockage local non disponible ici).', 'warning');
+            }
+        }
+
+        async function deleteCustomClip(msg) {
+            const old = customClipsMap.get(msg);
+            if (old && old.url) {
+                try { URL.revokeObjectURL(old.url); } catch (_) { /* ignoré */ }
+            }
+            customClipsMap.delete(msg);
+            refreshCustomClipUI();
+
+            try {
+                const db = await openClipDatabase();
+                await new Promise((resolve) => {
+                    const tx = db.transaction(CLIP_STORE_NAME, 'readwrite');
+                    tx.objectStore(CLIP_STORE_NAME).delete(msg);
+                    tx.oncomplete = () => resolve();
+                    tx.onerror = () => resolve();
+                });
+            } catch (_) {
+                // Ignoré
+            }
+        }
+
+        function refreshCustomClipUI() {
+            const msg = messageSelect.value || DEFAULT_MESSAGES[0];
+            const clip = customClipsMap.get(msg);
+            const hasClip = Boolean(clip);
+
+            customClipBadge.classList.toggle('hidden', !hasClip);
+            removeClipBtn.classList.toggle('hidden', !hasClip);
+
+            if (hasClip) {
+                customClipBadge.textContent = clip.source === 'mic'
+                    ? '✅ Ta voix enregistrée'
+                    : '✅ Fichier audio attaché';
+                customClipHelp.textContent = 'Ce message utilisera automatiquement ton enregistrement humain juste après le signal sonore !';
+            } else {
+                customClipHelp.textContent = 'Optionnel : enregistre ta voix au micro ou importe un MP3/WAV (ex. ElevenLabs ou ta lecture de conteur) pour un rendu 100 % humain même hors ligne.';
+            }
+
+            if (pendingRemoveClip) {
+                removeClipBtn.textContent = 'Confirmer ?';
+                removeClipBtn.className = 'px-2.5 py-2 rounded-xl bg-red-600 text-white border border-red-600 text-xs font-extrabold transition';
+            } else {
+                removeClipBtn.textContent = '🗑️ Retirer';
+                removeClipBtn.className = `${hasClip ? '' : 'hidden '}px-2.5 py-2 rounded-xl bg-red-50 hover:bg-red-100 active:scale-95 text-red-700 border border-red-200 text-xs font-extrabold transition`;
+            }
+        }
+
+        function stopRecordingStream() {
+            if (recordingStream) {
+                recordingStream.getTracks().forEach((track) => {
+                    try { track.stop(); } catch (_) { /* ignoré */ }
+                });
+                recordingStream = null;
+            }
+            isRecordingClip = false;
+            mediaRecorder = null;
+            recordClipBtn.textContent = '🎙️ Enregistrer';
+            recordClipBtn.className = 'px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 active:scale-95 text-white text-xs font-extrabold shadow-sm transition';
+        }
+
+        async function toggleRecordClip() {
+            if (isRecordingClip && mediaRecorder) {
+                try { mediaRecorder.stop(); } catch (_) { stopRecordingStream(); }
+                return;
+            }
+
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+                showFeedback('L’enregistrement micro n’est pas disponible dans ce navigateur — utilise « Importer audio ».', 'warning');
+                return;
+            }
+
+            stopActiveAudioNodes();
+            stopActiveVoice();
+
+            try {
+                recordingTargetMsg = messageSelect.value || DEFAULT_MESSAGES[0];
+                recordingStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                recordingChunks = [];
+                mediaRecorder = new MediaRecorder(recordingStream);
+
+                mediaRecorder.ondataavailable = (ev) => {
+                    if (ev.data && ev.data.size > 0) recordingChunks.push(ev.data);
+                };
+
+                mediaRecorder.onstop = async () => {
+                    const mimeType = (mediaRecorder && mediaRecorder.mimeType) ? mediaRecorder.mimeType : 'audio/webm';
+                    const recordedBlob = new Blob(recordingChunks, { type: mimeType });
+                    const target = recordingTargetMsg;
+                    stopRecordingStream();
+
+                    if (recordedBlob.size > 200) {
+                        await saveCustomClip(target, recordedBlob, 'mic');
+                        showFeedback('✅ Ta voix humaine a été enregistrée pour ce message !', 'success');
+                    } else {
+                        showFeedback('Enregistrement trop court, réessaie en parlant bien près du micro.', 'warning');
+                    }
+                };
+
+                mediaRecorder.start();
+                isRecordingClip = true;
+                recordClipBtn.textContent = '⏹️ Stop micro';
+                recordClipBtn.className = 'px-3 py-2 rounded-xl bg-red-600 hover:bg-red-700 animate-pulse text-white text-xs font-extrabold shadow-sm transition';
+                showFeedback('🎙️ Enregistrement en cours… lis ta phrase puis clique sur « Stop micro ».', 'info');
+            } catch (_) {
+                stopRecordingStream();
+                showFeedback('Accès au microphone refusé ou indisponible. Vérifie les permissions ou importe un MP3/WAV.', 'warning');
+            }
+        }
+
+        async function handleImportClipFile(event) {
+            const file = event.target.files && event.target.files[0];
+            event.target.value = '';
+            if (!file) return;
+            if (!file.type || !file.type.startsWith('audio/')) {
+                showFeedback('Choisis un fichier audio valide (MP3, WAV, M4A ou OGG).', 'warning');
+                return;
+            }
+            const targetMsg = messageSelect.value || DEFAULT_MESSAGES[0];
+            await saveCustomClip(targetMsg, file, 'file');
+            showFeedback(`✅ Audio « ${file.name} » attaché à ce message !`, 'success');
+        }
+
+        async function handleRemoveClipClick() {
+            const targetMsg = messageSelect.value || DEFAULT_MESSAGES[0];
+            if (!customClipsMap.has(targetMsg)) return;
+
+            if (!pendingRemoveClip) {
+                pendingRemoveClip = true;
+                refreshCustomClipUI();
+                if (pendingRemoveClipTimer) clearTimeout(pendingRemoveClipTimer);
+                pendingRemoveClipTimer = setTimeout(() => {
+                    pendingRemoveClip = false;
+                    refreshCustomClipUI();
+                }, 4000);
+                return;
+            }
+
+            if (pendingRemoveClipTimer) clearTimeout(pendingRemoveClipTimer);
+            pendingRemoveClip = false;
+            await deleteCustomClip(targetMsg);
+            showFeedback('🗑️ Audio humain retiré — la voix de conteur IA reprend le relais.', 'info');
+        }
+
+        function playCustomAudioClip(clipUrl, onStart) {
+            const rate = parseFloat(rateRange.value) || 1.0;
+            return new Promise((resolve, reject) => {
+                let finished = false;
+                const finish = () => {
+                    if (finished) return;
+                    finished = true;
+                    if (activeVoiceStopper === finish) activeVoiceStopper = null;
+                    activeAudioEl = null;
+                    resolve();
+                };
+                activeVoiceStopper = finish;
+
+                const audio = new Audio(clipUrl);
+                audio.volume = Math.min(1, getConfiguredVolume());
+                audio.playbackRate = rate;
+                audio.preservesPitch = true;
+                audio.mozPreservesPitch = true;
+                audio.webkitPreservesPitch = true;
+                activeAudioEl = audio;
+
+                audio.onended = finish;
+                audio.onerror = () => {
+                    if (activeVoiceStopper === finish) activeVoiceStopper = null;
+                    activeAudioEl = null;
+                    if (!finished) {
+                        finished = true;
+                        reject(new Error('Lecture audio impossible'));
+                    }
+                };
+
+                if (typeof onStart === 'function') onStart();
+                const playPromise = audio.play();
+                if (playPromise && typeof playPromise.catch === 'function') {
+                    playPromise.catch((err) => {
+                        if (finished) return;
+                        if (activeVoiceStopper === finish) activeVoiceStopper = null;
+                        activeAudioEl = null;
+                        finished = true;
+                        reject(err);
+                    });
+                }
+            });
+        }
+
+        function stopActiveVoice() {
+            if (activeFetchController) {
+                try { activeFetchController.abort(); } catch (_) { /* ignoré */ }
+                activeFetchController = null;
+            }
+            if (activeAudioEl) {
+                try {
+                    activeAudioEl.onended = null;
+                    activeAudioEl.onerror = null;
+                    activeAudioEl.pause();
+                    activeAudioEl.currentTime = 0;
+                } catch (_) { /* ignoré */ }
+                activeAudioEl = null;
+            }
+            if (activeBufferSource) {
+                try {
+                    activeBufferSource.onended = null;
+                    activeBufferSource.stop();
+                    activeBufferSource.disconnect();
+                } catch (_) { /* ignoré */ }
+                activeBufferSource = null;
+            }
+            if ('speechSynthesis' in window) {
+                try { window.speechSynthesis.cancel(); } catch (_) { /* ignoré */ }
+            }
+            activeUtterance = null;
+            if (activeVoiceStopper) {
+                const finish = activeVoiceStopper;
+                activeVoiceStopper = null;
+                finish();
+            }
+        }
+
+        async function playWithAudioContext(entry, onStart, rate = 1.0) {
+            const ctx = await getAudioContext();
+            return new Promise((resolve) => {
+                let finished = false;
+                const finish = () => {
+                    if (finished) return;
+                    finished = true;
+                    if (activeVoiceStopper === finish) activeVoiceStopper = null;
+                    activeBufferSource = null;
+                    resolve();
+                };
+                activeVoiceStopper = finish;
+
+                const buffer = ctx.createBuffer(1, entry.pcm16.length, entry.sampleRate);
+                const channelData = buffer.getChannelData(0);
+                for (let i = 0; i < entry.pcm16.length; i++) {
+                    channelData[i] = entry.pcm16[i] / 32768.0;
+                }
+
+                const source = ctx.createBufferSource();
+                source.buffer = buffer;
+                source.playbackRate.value = rate;
+                source.connect(voiceGainNode || masterGainNode || ctx.destination);
+                source.onended = finish;
+                activeBufferSource = source;
+
+                if (typeof onStart === 'function') onStart();
+                source.start(0);
+            });
+        }
+
+        async function playNaturalAudioEntry(entry, onStart) {
+            const rate = parseFloat(rateRange.value) || 1.0;
+
+            // À débit normal (1.00×), lecture PCM directe via Web Audio API : fidélité maximale et amplification classe
+            if (Math.abs(rate - 1.0) < 0.01) {
+                await playWithAudioContext(entry, onStart, 1.0);
+                return;
+            }
+
+            // Si l'enseignant change le débit, <audio> conserve la hauteur naturelle de la voix humaine
+            return new Promise((resolve, reject) => {
+                let finished = false;
+                const finish = () => {
+                    if (finished) return;
+                    finished = true;
+                    if (activeVoiceStopper === finish) activeVoiceStopper = null;
+                    activeAudioEl = null;
+                    resolve();
+                };
+                activeVoiceStopper = finish;
+
+                const audio = new Audio(entry.url);
+                audio.volume = Math.min(1, getConfiguredVolume());
+                audio.playbackRate = rate;
+                audio.preservesPitch = true;
+                audio.mozPreservesPitch = true;
+                audio.webkitPreservesPitch = true;
+                activeAudioEl = audio;
+
+                audio.onended = finish;
+                audio.onerror = () => {
+                    if (activeVoiceStopper === finish) activeVoiceStopper = null;
+                    activeAudioEl = null;
+                    if (!finished) {
+                        finished = true;
+                        playWithAudioContext(entry, null, rate).then(resolve).catch(reject);
+                    }
+                };
+
+                if (typeof onStart === 'function') onStart();
+
+                const playPromise = audio.play();
+                if (playPromise && typeof playPromise.catch === 'function') {
+                    playPromise.catch(() => {
+                        if (finished) return;
+                        activeAudioEl = null;
+                        if (activeVoiceStopper === finish) activeVoiceStopper = null;
+                        finished = true;
+                        playWithAudioContext(entry, null, rate).then(resolve).catch(reject);
+                    });
+                }
+            });
+        }
+
+        // Gestion de la voix française du navigateur (mode hors ligne / repli)
+        function populateBrowserVoices() {
+            if (!('speechSynthesis' in window)) return;
+            const voices = window.speechSynthesis.getVoices() || [];
+            const frVoices = voices.filter((v) => v.lang && v.lang.toLowerCase().startsWith('fr'));
+            const prevValue = voiceSelect.value;
+
+            voiceSelect.innerHTML = '<option value="">Automatique (meilleure voix fr-CA / fr-FR)</option>';
+            frVoices.sort((a, b) => {
+                const aScore = scoreBrowserVoice(a);
+                const bScore = scoreBrowserVoice(b);
+                return bScore - aScore;
+            });
+
+            frVoices.forEach((v) => {
+                const opt = document.createElement('option');
+                opt.value = `${v.name}|${v.lang}`;
+                const naturalTag = /natural|neural/i.test(v.name) ? ' ⭐' : '';
+                opt.textContent = `${v.name}${naturalTag} (${v.lang})`;
+                voiceSelect.appendChild(opt);
+            });
+
+            if (prevValue && [...voiceSelect.options].some((o) => o.value === prevValue)) {
+                voiceSelect.value = prevValue;
+            }
+        }
+
+        function scoreBrowserVoice(v) {
+            const name = (v.name || '').toLowerCase();
+            const lang = (v.lang || '').toLowerCase();
+            let score = 0;
+            if (name.includes('natural') || name.includes('neural')) score += 60;
+            if (name.includes('online')) score += 20;
+            if (name.includes('sylvie') || name.includes('antoine') || name.includes('thierry') || name.includes('amélie') || name.includes('denise') || name.includes('henri') || name.includes('google') || name.includes('thomas')) score += 15;
+            if (lang === 'fr-ca') score += 18;
+            else if (lang === 'fr-fr') score += 10;
+            return score;
+        }
+
+        function getBestFrenchVoice() {
+            if (!('speechSynthesis' in window)) return null;
+            const voices = window.speechSynthesis.getVoices() || [];
+            if (voices.length === 0) return null;
+
+            if (voiceSelect.value) {
+                const [chosenName, chosenLang] = voiceSelect.value.split('|');
+                const matched = voices.find((v) => v.name === chosenName && v.lang === chosenLang);
+                if (matched) return matched;
+            }
+
+            const frVoices = voices.filter((v) => v.lang && v.lang.toLowerCase().startsWith('fr'));
+            if (frVoices.length === 0) return null;
+            return [...frVoices].sort((a, b) => scoreBrowserVoice(b) - scoreBrowserVoice(a))[0];
+        }
+
+        function speakWithBrowser(text, onStart) {
+            return new Promise((resolve) => {
+                if (!('speechSynthesis' in window)) {
+                    showFeedback('La synthèse vocale n’est pas disponible dans ce navigateur.', 'error');
+                    resolve();
+                    return;
+                }
+
+                let settled = false;
+                const finish = () => {
+                    if (settled) return;
+                    settled = true;
+                    if (activeVoiceStopper === finish) activeVoiceStopper = null;
+                    activeUtterance = null;
+                    resolve();
+                };
+                activeVoiceStopper = finish;
+
+                try {
+                    window.speechSynthesis.cancel();
+                } catch (_) { /* ignoré */ }
+
+                // Courte pause après cancel() pour éviter un bug silencieux dans Chrome/Edge
+                setTimeout(() => {
+                    if (settled) return;
+                    const utterance = new SpeechSynthesisUtterance(text);
+                    const bestVoice = getBestFrenchVoice();
+                    if (bestVoice) {
+                        utterance.voice = bestVoice;
+                        utterance.lang = bestVoice.lang;
+                    } else {
+                        utterance.lang = 'fr-CA';
+                    }
+                    utterance.volume = Math.min(1, getConfiguredVolume());
+                    utterance.rate = parseFloat(rateRange.value) || 1.0;
+                    utterance.pitch = parseFloat(pitchRange.value) || 1.05;
+
+                    utterance.onstart = () => {
+                        if (typeof onStart === 'function') onStart();
+                    };
+                    utterance.onend = finish;
+                    utterance.onerror = finish;
+
+                    activeUtterance = utterance;
+                    if (typeof onStart === 'function') onStart();
+                    try {
+                        window.speechSynthesis.speak(utterance);
+                    } catch (_) {
+                        finish();
+                    }
+                }, 80);
+            });
+        }
+
+        async function speakMessage(text, options = {}) {
+            const {
+                voiceId = selectedStorytellerId,
+                preloadedPromise = null,
+                signal = null,
+                forceRefresh = false,
+                isCancelled = () => false,
+                onPreparing,
+                onStart
+            } = options;
+            const voice = getStoryteller(voiceId);
+
+            // 1. Priorité absolue : si l'enseignant a enregistré ou importé un vrai audio humain pour ce message
+            const customClip = customClipsMap.get(text);
+            if (customClip && customClip.url && !forceRefresh) {
+                try {
+                    updateEngineStatusUI('human-clip');
+                    await playCustomAudioClip(customClip.url, () => {
+                        if (typeof onStart === 'function') {
+                            onStart({ emoji: '🎧', label: customClip.source === 'mic' ? 'Ta voix humaine' : 'Audio humain' });
+                        }
+                    });
+                    return;
+                } catch (_) {
+                    showFeedback('⚠️ Lecture de l’audio attaché impossible : repli sur la synthèse vocale.', 'warning');
+                }
+            }
+
+            if (ttsEngineSelect.value === 'gemini') {
+                try {
+                    const cacheKey = `v4|${voice.id}|${voiceStyleSelect.value}|${text}`;
+                    if ((forceRefresh || !ttsCache.has(cacheKey)) && typeof onPreparing === 'function') {
+                        onPreparing(voice);
+                    }
+
+                    const result = preloadedPromise
+                        ? await preloadedPromise
+                        : await fetchGeminiTtsEntry(text, voice.id, voiceStyleSelect.value, signal, forceRefresh);
+
+                    if (isCancelled()) return;
+                    if (result && result.__ttsError) throw result.__ttsError;
+
+                    updateEngineStatusUI('ai', voice.label);
+                    await playNaturalAudioEntry(result, () => {
+                        if (typeof onStart === 'function') onStart(voice);
+                    });
+                    return;
+                } catch (err) {
+                    if (isCancelled() || (err && err.name === 'AbortError')) return;
+                    const errReason = err && err.message ? err.message : 'connexion indisponible';
+                    updateEngineStatusUI('browser-fallback', errReason);
+                    showFeedback(`⚠️ Voix IA indisponible (${errReason}) : repli sur la voix du navigateur.`, 'warning');
+                }
+            } else {
+                updateEngineStatusUI('browser');
+            }
+
+            if (isCancelled()) return;
+            await speakWithBrowser(text, () => {
+                if (typeof onStart === 'function') onStart(null);
+            });
+        }
+
+        // ============================================================
+        // 7. ORCHESTRATION : TEST, LANCEMENT, ARRÊT & PLEIN ÉCRAN
+        // ============================================================
+        async function testVoice(forceRefresh = false) {
+            getAudioContext().catch(() => {});
+            if (getConfiguredVolume() === 0) {
+                showFeedback('⚠️ Le volume général est à 0 % ! Monte le curseur.', 'warning');
+                return;
+            }
+
+            currentRunId++;
+            const runId = currentRunId;
+            stopAfterCurrentPass = false;
+            stopActiveAudioNodes();
+            stopActiveVoice();
+
+            const testMsg = messageSelect.value || DEFAULT_MESSAGES[0];
+            const activeVoiceId = selectedStorytellerId;
+
+            activeFetchController = new AbortController();
+            const currentSignal = activeFetchController.signal;
+
+            isRunning = true;
+            liveBanner.classList.remove('hidden');
+            setStopControlsVisible(true, false);
+            liveMessageText.textContent = `« ${testMsg} »`;
+
+            await speakMessage(testMsg, {
+                voiceId: activeVoiceId,
+                signal: currentSignal,
+                forceRefresh,
+                isCancelled: () => runId !== currentRunId,
+                onPreparing: (voice) => {
+                    eqBars.classList.remove('eq-active');
+                    liveStageLabel.textContent = forceRefresh
+                        ? `${voice.emoji} Nouvelle prise de ${voice.label}...`
+                        : `${voice.emoji} Préparation de ${voice.label}...`;
+                    setStatus('Préparation voix...', 'bg-purple-300 animate-pulse');
+                    showFeedback(
+                        forceRefresh
+                            ? `🔄 Nouvelle interprétation en cours pour ${voice.label}...`
+                            : `✨ Préparation de la voix de ${voice.label}...`,
+                        'info'
+                    );
+                },
+                onStart: (voice) => {
+                    eqBars.classList.add('eq-active');
+                    liveStageLabel.textContent = voice
+                        ? `${voice.emoji} ${voice.label} raconte le message...`
+                        : '🗣️ Lecture test en cours...';
+                    setStatus('Test de la voix', 'bg-blue-300 animate-pulse');
+                }
+            });
+
+            if (runId !== currentRunId) return;
+            isRunning = false;
+            activeFetchController = null;
+            eqBars.classList.remove('eq-active');
+            setStopControlsVisible(false, false);
+            liveStageLabel.textContent = '✅ Test vocal terminé !';
+            setStatus('Prêt', 'bg-emerald-300');
+        }
+
+        function requestStopAfterCurrentPass() {
+            if (!isRunning) return;
+            stopAfterCurrentPass = true;
+            stopAfterPassBtn.disabled = true;
+            stopAfterPassBtn.innerHTML = '<span>⏳</span><span>Arrêt après cette lecture...</span>';
+            showFeedback('⏭️ La lecture va s’arrêter juste après ce passage.', 'info');
+        }
+
+        function stopAlarm() {
+            currentRunId++;
+            isRunning = false;
+            stopAfterCurrentPass = false;
+            stopActiveAudioNodes();
+            stopActiveVoice();
+            appCard.classList.remove('alarm-active-ring');
+            eqBars.classList.remove('eq-active');
+            setStopControlsVisible(false, false);
+            liveStageLabel.textContent = '🛑 Alarme arrêtée';
+            setStatus('Prêt', 'bg-emerald-300');
+            showFeedback('🛑 Alarme et voix arrêtées immédiatement.', 'info');
+        }
+
+        async function triggerAlarm(isRandom) {
+            // Débloque l'AudioContext dès le clic utilisateur
+            getAudioContext().catch(() => {});
+
+            if (getConfiguredVolume() === 0) {
+                showFeedback('⚠️ Le volume général est à 0 % ! Monte le curseur.', 'warning');
+                return;
+            }
+
+            // Interrompt proprement une alarme précédente si elle est active
+            currentRunId++;
+            const runId = currentRunId;
+            stopAfterCurrentPass = false;
+            stopActiveAudioNodes();
+            stopActiveVoice();
+
+            const allMessages = getAllMessages();
+            let soundToPlay = selectedSound;
+            let msgToSpeak = messageSelect.value || allMessages[0];
+
+            if (isRandom) {
+                soundToPlay = SOUNDS_CONFIG[Math.floor(Math.random() * SOUNDS_CONFIG.length)].id;
+                msgToSpeak = allMessages[Math.floor(Math.random() * allMessages.length)];
+                selectSound(soundToPlay);
+                renderMessages(msgToSpeak);
+            }
+
+            const repeatTotal = parseInt(repeatSelect.value, 10) || 1;
+            const activeVoiceId = selectedStorytellerId;
+
+            activeFetchController = new AbortController();
+            const currentSignal = activeFetchController.signal;
+            // Lance la génération de la voix IA en parallèle pendant les 5 à 7 s du signal sonore (inutile si un audio humain est attaché)
+            const hasHumanClip = customClipsMap.has(msgToSpeak);
+            const preloadedVoicePromise = (!hasHumanClip && ttsEngineSelect.value === 'gemini')
+                ? fetchGeminiTtsEntry(msgToSpeak, activeVoiceId, voiceStyleSelect.value, currentSignal)
+                    .catch((err) => ({ __ttsError: err }))
+                : null;
+
+            isRunning = true;
+            appCard.classList.add('alarm-active-ring');
+            liveBanner.classList.remove('hidden');
+            eqBars.classList.add('eq-active');
+            setStopControlsVisible(true, repeatTotal > 1);
+            updateEngineStatusUI('none');
+            liveStageLabel.textContent = '🔔 Signal sonore prolongé en cours (5 à 7 s)...';
+            liveMessageText.textContent = `« ${msgToSpeak} »`;
+            setStatus('Alarme active !', 'bg-red-300 animate-ping');
+
+            // 1. Signal sonore prolongé et amplifié (5,6 à 6,6 s)
+            await playSound(soundToPlay);
+            if (runId !== currentRunId) return;
+
+            // 2. Lecture du message par le conteur (avec répétitions éventuelles)
+            for (let i = 1; i <= repeatTotal; i++) {
+                await speakMessage(msgToSpeak, {
+                    voiceId: activeVoiceId,
+                    preloadedPromise: i === 1 ? preloadedVoicePromise : null,
+                    signal: currentSignal,
+                    isCancelled: () => runId !== currentRunId,
+                    onPreparing: (voice) => {
+                        eqBars.classList.remove('eq-active');
+                        liveStageLabel.textContent = `${voice.emoji} Préparation de ${voice.label}...`;
+                        setStatus('Préparation voix...', 'bg-purple-300 animate-pulse');
+                    },
+                    onStart: (voice) => {
+                        eqBars.classList.add('eq-active');
+                        const speakerName = voice ? `${voice.emoji} ${voice.label}` : '🗣️ Lecture';
+                        liveStageLabel.textContent = repeatTotal > 1
+                            ? `${speakerName} raconte (${i}/${repeatTotal})...`
+                            : `${speakerName} raconte le message...`;
+                        setStatus(repeatTotal > 1 ? `Lecture (${i}/${repeatTotal})` : 'Lecture du message', 'bg-blue-300 animate-pulse');
+                    }
+                });
+                if (runId !== currentRunId) return;
+                if (stopAfterCurrentPass) break;
+                if (i < repeatTotal) {
+                    eqBars.classList.remove('eq-active');
+                    await wait(550);
+                    if (runId !== currentRunId || stopAfterCurrentPass) break;
+                }
+            }
+
+            // 3. Retour propre à l'état de veille
+            isRunning = false;
+            stopAfterCurrentPass = false;
+            activeFetchController = null;
+            appCard.classList.remove('alarm-active-ring');
+            eqBars.classList.remove('eq-active');
+            setStopControlsVisible(false, false);
+            liveStageLabel.textContent = '✅ Message terminé — Retour au calme !';
+            setStatus('Prêt', 'bg-emerald-300');
+        }
+
+        async function toggleFullscreen() {
+            try {
+                if (!document.fullscreenElement) {
+                    await document.documentElement.requestFullscreen();
+                } else {
+                    await document.exitFullscreen();
+                }
+            } catch (_) {
+                showFeedback('Le mode plein écran n’est pas autorisé dans cette fenêtre.', 'warning');
+            }
+        }
+
+        // ============================================================
+        // 8. ÉCOUTEURS D'ÉVÉNEMENTS ET INITIALISATION
+        // ============================================================
+        fullscreenBtn.addEventListener('click', toggleFullscreen);
+        document.addEventListener('fullscreenchange', () => {
+            const active = Boolean(document.fullscreenElement);
+            fullscreenIcon.textContent = active ? '↙️' : '🖥️';
+            fullscreenLabel.textContent = active ? 'Quitter' : 'Plein écran';
+        });
+
+        mainTriggerBtn.addEventListener('click', () => triggerAlarm(false));
+        randomTriggerBtn.addEventListener('click', () => triggerAlarm(true));
+        stopBtn.addEventListener('click', stopAlarm);
+        inlineStopBtn.addEventListener('click', stopAlarm);
+        floatingStopBtn.addEventListener('click', stopAlarm);
+        stopAfterPassBtn.addEventListener('click', requestStopAfterCurrentPass);
+        rerollVoiceBtn.addEventListener('click', () => testVoice(true));
+        testVoiceBtn.addEventListener('click', () => testVoice(false));
+        recordClipBtn.addEventListener('click', toggleRecordClip);
+        importClipBtn.addEventListener('click', () => importClipInput.click());
+        importClipInput.addEventListener('change', handleImportClipFile);
+        removeClipBtn.addEventListener('click', handleRemoveClipClick);
+
+        addCustomBtn.addEventListener('click', addCustomMessage);
+        customMsgInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                addCustomMessage();
+            }
+        });
+
+        toggleMessagesListBtn.addEventListener('click', () => {
+            const isHidden = messagesListDrawer.classList.toggle('hidden');
+            toggleMessagesListBtn.textContent = isHidden ? '📋 Voir tous les messages' : '🔼 Masquer la liste';
+        });
+
+        messageSelect.addEventListener('change', () => {
+            pendingRemoveClip = false;
+            renderMessages(messageSelect.value);
+            refreshCustomClipUI();
+        });
+
+        voiceStyleSelect.addEventListener('change', savePreferences);
+        repeatSelect.addEventListener('change', savePreferences);
+
+        ttsEngineSelect.addEventListener('change', () => {
+            updatePitchVisibility();
+            updateEngineStatusUI(ttsEngineSelect.value === 'browser' ? 'browser' : 'none');
+            savePreferences();
+        });
+
+        volumeRange.addEventListener('input', () => {
+            const vol = getConfiguredVolume();
+            volumeValue.textContent = `${Math.round(vol * 100)}%`;
+            applyGainLevels();
+            savePreferences();
+        });
+
+        rateRange.addEventListener('input', () => {
+            const rate = parseFloat(rateRange.value) || 1.0;
+            rateValue.textContent = `${rate.toFixed(2)}×`;
+            if (activeAudioEl) activeAudioEl.playbackRate = rate;
+            if (activeBufferSource) activeBufferSource.playbackRate.value = rate;
+            savePreferences();
+        });
+
+        pitchRange.addEventListener('input', () => {
+            pitchValue.textContent = (parseFloat(pitchRange.value) || 1.05).toFixed(2);
+            savePreferences();
+        });
+
+        // Raccourcis clavier (ignorés pendant la saisie d'un texte ou dans un menu)
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && isRunning) {
+                stopAlarm();
+                return;
+            }
+            const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+            if (tag === 'input' || tag === 'textarea' || tag === 'select' || tag === 'button') return;
+            if (e.code === 'Space') {
+                e.preventDefault();
+                if (!isRunning) {
+                    triggerAlarm(false);
+                } else {
+                    stopAlarm();
+                }
+            }
+        });
+
+        // Initialisation propre au chargement de la page
+        window.addEventListener('DOMContentLoaded', () => {
+            loadPreferences();
+            renderSoundGrid();
+            renderStorytellerGrid();
+            renderMessages();
+            loadAllCustomClips();
+
+            if ('speechSynthesis' in window) {
+                populateBrowserVoices();
+                if (typeof window.speechSynthesis.onvoiceschanged !== 'undefined') {
+                    window.speechSynthesis.onvoiceschanged = populateBrowserVoices;
+                }
+            }
+        });
+    </script>
+</body>
+</html>
